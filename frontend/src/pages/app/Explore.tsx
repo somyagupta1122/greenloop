@@ -123,18 +123,18 @@ export default function Explore() {
 
             <div className="mt-3 grid max-w-4xl grid-cols-2 gap-x-4 gap-y-2 border-t border-white/20 pt-2.5 sm:grid-cols-4 sm:gap-5">
               {[
-                { icon: <BoxMoving className="size-5" />, title: "Find Materials", detail: "From verified providers" },
-                { icon: <TaskIcon className="size-5" />, title: "Manage Demands", detail: "For your projects" },
-                { icon: <TruckDelivery className="size-5" />, title: "Track Orders", detail: "End-to-end visibility" },
-                { icon: <CheckCircleIcon className="size-5" />, title: "Recover Value", detail: "For a greener future" },
+                { icon: <BoxMoving className="size-5" />, title: "Find Materials", detail: "From verified providers", to: "/app/receiver/providers" },
+                { icon: <TaskIcon className="size-5" />, title: "Manage Demands", detail: "For your projects", to: "/app/receiver/demand" },
+                { icon: <TruckDelivery className="size-5" />, title: "Track Orders", detail: "End-to-end visibility", to: "/app/bookings" },
+                { icon: <CheckCircleIcon className="size-5" />, title: "Recover Value", detail: "For a greener future", to: "/app/materials/new" },
               ].map((item) => (
-                <div key={item.title} className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#77ed8d] bg-[#07371d]/55 text-[#83f397] shadow-[0_0_22px_rgba(90,243,125,.18)]">{item.icon}</span>
+                <Link key={item.title} to={item.to} className="group/item flex min-w-0 items-center gap-2.5 transition hover:translate-x-0.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#77ed8d] bg-[#07371d]/55 text-[#83f397] shadow-[0_0_22px_rgba(90,243,125,.18)] group-hover/item:bg-[#0f4e2b] transition-colors">{item.icon}</span>
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold text-white sm:text-sm">{item.title}</span>
+                    <span className="block truncate text-xs font-bold text-white sm:text-sm group-hover/item:text-[#75e98b] transition-colors">{item.title}</span>
                     <span className="mt-0.5 block truncate text-[10px] text-white/65 sm:text-xs">{item.detail}</span>
                   </span>
-                </div>
+                </Link>
               ))}
             </div>
           </div>

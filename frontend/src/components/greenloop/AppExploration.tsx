@@ -346,15 +346,21 @@ export function EmptyState({
   action?: { label: string; to: string };
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 px-6 py-12 text-center dark:border-gray-700">
-      <p className="font-archivo text-lg font-bold text-ink-900 dark:text-white">{title}</p>
-      <p className="mt-1 max-w-sm text-theme-sm text-gray-500 dark:text-gray-400">{body}</p>
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#ccd6ce] bg-gradient-to-b from-[#fbfbfa] to-[#f5f4ef] px-6 py-12 text-center shadow-xs dark:border-[#1f3727] dark:from-[#0e1913]/90 dark:to-[#08100c]/90">
+      <span className="flex size-14 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10 text-[#1e4631] shadow-xs dark:border-emerald-500/25 dark:bg-emerald-950/50 dark:text-[#00e599]" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 19V9l8-5 8 5v10" />
+          <path d="M9 19v-6h6v6m-7-5 2 2 4-4" />
+        </svg>
+      </span>
+      <h3 className="mt-4 font-archivo text-xl font-bold tracking-tight text-ink-900 dark:text-white">{title}</h3>
+      <p className="mt-2 max-w-md text-sm leading-relaxed text-steel-600 dark:text-steel-400">{body}</p>
       {action && (
         <Link
           to={action.to}
-          className="mt-4 inline-flex items-center rounded-lg bg-ink-900 px-4 py-2 text-theme-sm font-semibold text-white hover:bg-ink-800 dark:bg-white dark:text-ink-900 dark:hover:bg-gray-200"
+          className="mt-6 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#1c3c2b] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition-all hover:bg-[#254f38] hover:shadow-md hover:ring-2 hover:ring-emerald-500/30 dark:bg-[#224833] dark:hover:bg-[#2b5a40]"
         >
-          {action.label}
+          {action.label} <span aria-hidden="true">→</span>
         </Link>
       )}
     </div>

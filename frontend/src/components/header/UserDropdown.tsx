@@ -16,7 +16,7 @@ export default function UserDropdown({ overlay = false }: { overlay?: boolean })
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { language: locale, setLanguage } = useLanguage();
-  const { user, logout } = useAuth();
+  const { user, logout, setActiveWorkspace } = useAuth();
   const currentLang = getLanguage(locale as Locale);
   const CurrentFlagIcon = currentLang.FlagIcon;
 
@@ -50,19 +50,23 @@ export default function UserDropdown({ overlay = false }: { overlay?: boolean })
     <div className="relative">
       <button
         onClick={toggleDropdown}
-        className={`dropdown-toggle flex items-center rounded-full transition-colors xl:rounded-lg xl:px-2 xl:py-1 ${
+        className={`dropdown-toggle flex items-center rounded-full transition-colors xl:rounded-xl xl:px-2.5 xl:py-1.5 ${
           overlay
             ? "text-white hover:bg-white/15"
-            : "text-[#344339] hover:bg-[#e9eee8]"
+            : "text-[#344339] hover:bg-[#e9eee8] dark:text-gray-200 dark:hover:bg-white/10"
         }`}
       >
-        <span className="me-2 size-8 shrink-0 overflow-hidden rounded-full border border-[#dfe3dc] sm:size-9 xl:size-10">
+        <span className="relative me-2 size-8 shrink-0 overflow-hidden rounded-full border border-[#dfe3dc] sm:size-9 xl:size-10">
           <img src="/images/user/owner.png" alt="" className="size-full object-cover" />
+          <span className="absolute bottom-0 right-0 size-2.5 rounded-full border-2 border-white bg-[#00e599] dark:border-[#0c1811]" aria-hidden="true" />
         </span>
 
         <span className="me-1 hidden text-start md:block">
-          <span className={`block text-xs font-semibold leading-4 ${overlay ? "text-white" : "text-[#28342b]"}`}>{user?.name || user?.email || "Site Manager"}</span>
-          <span className={`block text-[10px] leading-4 ${overlay ? "text-white/75" : "text-[#748078]"}`}>{user?.activeWorkspace === "receiver" ? "Receiver" : "Provider"}</span>
+          <span className={`block text-xs font-semibold leading-4 ${overlay ? "text-white" : "text-[#28342b] dark:text-white"}`}>{user?.name || user?.email || "Site Manager"}</span>
+          <span className={`flex items-center gap-1 text-[10px] leading-4 ${overlay ? "text-white/75" : "text-[#748078] dark:text-gray-400"}`}>
+            <span className="size-1 rounded-full bg-[#00e599]" />
+            {user?.activeWorkspace === "receiver" ? "Receiver Workspace" : "Provider Workspace"}
+          </span>
         </span>
         <svg
           className={`hidden transition-transform duration-200 xl:block ${overlay ? "stroke-white/80" : "stroke-[#718075]"} ${
@@ -87,15 +91,58 @@ export default function UserDropdown({ overlay = false }: { overlay?: boolean })
       <Dropdown
         isOpen={isOpen}
         onClose={closeDropdown}
-        className="absolute inset-e-0 mt-4.25 flex w-65 flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
+        className="absolute inset-e-0 mt-4.25 flex w-72 flex-col rounded-2xl border border-gray-200 bg-white p-3.5 shadow-theme-lg dark:border-steel-800 dark:bg-[#121f17]"
       >
-        <div>
-          <span className="block text-theme-sm font-medium text-gray-700 no-underline dark:text-gray-400">
+        <div className="pb-2 border-b border-gray-100 dark:border-steel-800">
+          <span className="block text-theme-sm font-semibold text-gray-900 no-underline dark:text-white">
             {user?.name || user?.email || "Site Manager"}
           </span>
-          <span className="mt-0.5 block text-theme-xs text-gray-500 no-underline dark:text-gray-400">
-            {user?.activeWorkspace === 'receiver' ? "Receiver" : "Provider"}
+          <span className="block truncate text-theme-xs text-gray-500 no-underline dark:text-gray-400">
+            {user?.organization || user?.email}
           </span>
+        </div>
+
+        {/* Workspace Quick Switch */}
+        <div className="my-3 rounded-xl border border-emerald-950/20 bg-emerald-50/60 p-2 dark:border-emerald-800/30 dark:bg-emerald-950/25">
+          <p className="px-1 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Switch Workspace</p>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={async () => {
+                if (user?.activeWorkspace === "provider") return;
+                await setActiveWorkspace("provider");
+                closeDropdown();
+                navigate("/app/explore");
+              }}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition",
+                user?.activeWorkspace !== "receiver"
+                  ? "bg-[#1f422e] text-white shadow-sm border border-emerald-400/20"
+                  : "bg-white/80 text-steel-700 hover:bg-white dark:bg-white/[0.06] dark:text-steel-200 dark:hover:bg-white/10"
+              )}
+            >
+              <span className={cn("size-1.5 rounded-full", user?.activeWorkspace !== "receiver" ? "bg-[#00e599]" : "bg-transparent")} />
+              Provider
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (user?.activeWorkspace === "receiver") return;
+                await setActiveWorkspace("receiver");
+                closeDropdown();
+                navigate("/app/receiver/overview");
+              }}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition",
+                user?.activeWorkspace === "receiver"
+                  ? "bg-[#1f422e] text-white shadow-sm border border-emerald-400/20"
+                  : "bg-white/80 text-steel-700 hover:bg-white dark:bg-white/[0.06] dark:text-steel-200 dark:hover:bg-white/10"
+              )}
+            >
+              <span className={cn("size-1.5 rounded-full", user?.activeWorkspace === "receiver" ? "bg-[#00e599]" : "bg-transparent")} />
+              Receiver
+            </button>
+          </div>
         </div>
 
         <ul className="flex flex-col gap-1 border-b border-gray-200 pt-4 pb-3 dark:border-gray-800">

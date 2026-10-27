@@ -255,27 +255,27 @@
 }
 
 @utility menu-item {
-  @apply relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-theme-sm font-medium transition-colors;
+  @apply relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200;
 }
 
 @utility menu-item-active {
-  @apply bg-[#326a49] text-white;
+  @apply bg-[#1a3827] text-white shadow-sm ring-1 ring-emerald-500/25 border-s-[3px] border-[#00e599];
 }
 
 @utility menu-item-inactive {
-  @apply text-white/70 hover:bg-white/8 hover:text-white;
+  @apply text-white/75 hover:bg-white/[0.08] hover:text-white;
 }
 
 @utility menu-item-icon {
-  @apply text-gray-500 group-hover:text-ink-800 dark:text-gray-400;
+  @apply text-white/60 group-hover:text-white transition-colors;
 }
 
 @utility menu-item-icon-active {
-  @apply text-white;
+  @apply text-[#00e599];
 }
 
 @utility menu-item-icon-inactive {
-  @apply text-white/65 group-hover:text-white;
+  @apply text-white/60 group-hover:text-white transition-colors;
 }
 
 @utility menu-item-arrow {

@@ -11,7 +11,7 @@ import { useAuth } from "@/context/AuthContext.helpers";
 import { contextualMatch } from "@shared/domain/capacity";
 import type { MaterialTypeKey } from "@shared/domain/types";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
-import { formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
+import { cn, formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -19,15 +19,6 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 
 type DemandCategory = "all" | MaterialTypeKey | "other";
-
-const DEMAND_CATEGORIES: { id: DemandCategory; label: string }[] = [
-  { id: "all", label: "All Requests" },
-  { id: "concrete", label: "Concrete" },
-  { id: "brick", label: "Brick" },
-  { id: "steel", label: "Steel" },
-  { id: "timber", label: "Wood" },
-  { id: "other", label: "Other" },
-];
 
 const commonMaterialTypes = new Set<string>(["concrete", "brick", "steel", "timber"]);
 
@@ -53,15 +44,20 @@ export default function MarketDemand() {
   const [selectedDemandOverride, setSelectedDemandOverride] = useState<{ query: string; id: string | null } | null>(null);
   const selectedDemandId = selectedDemandOverride?.query === navigationKey ? selectedDemandOverride.id : searchParams.get("demand");
   const setSelectedDemandId = (id: string | null) => setSelectedDemandOverride({ query: navigationKey, id });
-  const [selectedPassportId, setSelectedPassportId] = useState("");
+  const paramCategory = (searchParams.get("type") || searchParams.get("category")) as DemandCategory | null;
+  const initialCategory: DemandCategory = paramCategory && ["concrete", "brick", "steel", "timber", "plasterboard", "glass", "other"].includes(paramCategory) ? paramCategory : "all";
+  const initialPassport = searchParams.get("materialId") || searchParams.get("passport") || "";
+
+  const [selectedPassportId, setSelectedPassportId] = useState(initialPassport);
   const [offerQuantity, setOfferQuantity] = useState("");
   const [offerPricePerT, setOfferPricePerT] = useState("");
   const [offerError, setOfferError] = useState("");
-  const [category, setCategory] = useState<DemandCategory>("all");
+  const [category, setCategory] = useState<DemandCategory>(initialCategory);
   const [query, setQuery] = useState("");
   const [minimumT, setMinimumT] = useState("");
   const [maximumBudget, setMaximumBudget] = useState("");
   const [neededBy, setNeededBy] = useState("");
+  const [isSubmittingOffer, setIsSubmittingOffer] = useState(false);
   const myOffers = dataset.offers?.filter((offer) => offer.providerId === providerId && !offer.auctionId) ?? [];
 
   type TabKey = "received" | "sent" | "receivers";
@@ -71,10 +67,34 @@ export default function MarketDemand() {
 
   useEffect(() => {
     const demandId = searchParams.get("demand");
-    if (!demandId) return;
-    const timer = window.setTimeout(() => document.getElementById(`demand-${demandId}`)?.scrollIntoView(), 100);
-    return () => window.clearTimeout(timer);
-  }, [searchParams]);
+    if (demandId) {
+      const timer = window.setTimeout(() => {
+        const sendBtn = document.getElementById("send-offer-btn");
+        if (sendBtn) {
+          sendBtn.scrollIntoView({ block: "center", behavior: "smooth" });
+        } else {
+          document.getElementById(`demand-${demandId}`)?.scrollIntoView({ behavior: "smooth" });
+        }
+      }, 150);
+      return () => window.clearTimeout(timer);
+    }
+  }, [searchParams, selectedDemandId, openDemands.length]);
+
+  useEffect(() => {
+    const paramCat = (searchParams.get("type") || searchParams.get("category")) as DemandCategory | null;
+    if (paramCat && ["concrete", "brick", "steel", "timber", "plasterboard", "glass", "other"].includes(paramCat)) {
+      setCategory(paramCat);
+    }
+    const matId = searchParams.get("materialId") || searchParams.get("passport");
+    if (matId) {
+      setSelectedPassportId(matId);
+      const passport = dataset.materials.find((m) => m.id === matId);
+      if (passport) {
+        setOfferPricePerT(passport.pricePerT !== undefined && passport.pricePerT !== null ? String(passport.pricePerT) : "");
+        setOfferQuantity(String(passport.quantityT));
+      }
+    }
+  }, [searchParams, dataset.materials]);
 
   const filteredDemands = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -100,23 +120,28 @@ export default function MarketDemand() {
     });
   }, [category, dataset.receivers, openDemands, query, minimumT, maximumBudget, neededBy]);
 
-  const categoryCounts = useMemo(() => {
-    const counts: Record<DemandCategory, number> = {
-      all: openDemands.length,
-      concrete: 0,
-      brick: 0,
-      steel: 0,
-      timber: 0,
-      plasterboard: 0,
-      glass: 0,
-      other: 0,
-    };
-    openDemands.forEach((demand) => {
-      if (commonMaterialTypes.has(demand.materialType)) counts[demand.materialType as MaterialTypeKey] += 1;
-      else counts.other += 1;
+  const sortedDemands = useMemo(() => {
+    return [...filteredDemands].sort((a, b) => {
+      const isDirectA = a.targetProviderId === providerId;
+      const isDirectB = b.targetProviderId === providerId;
+      if (isDirectA !== isDirectB) return isDirectA ? -1 : 1;
+
+      const candA = contextualMatch(dataset, { demandId: a.id }).filter((c) => c.providerId === providerId)[0];
+      const candB = contextualMatch(dataset, { demandId: b.id }).filter((c) => c.providerId === providerId)[0];
+
+      const eligA = candA?.isEligible ?? false;
+      const eligB = candB?.isEligible ?? false;
+      if (eligA !== eligB) return eligA ? -1 : 1;
+
+      const scoreA = candA?.score ?? 0;
+      const scoreB = candB?.score ?? 0;
+      if (Math.abs(scoreB - scoreA) > 0.01) return scoreB - scoreA;
+
+      return b.requiredT - a.requiredT;
     });
-    return counts;
-  }, [openDemands]);
+  }, [filteredDemands, dataset, providerId]);
+
+
 
   const neededT = openDemands.reduce((total, demand) => total + demand.requiredT, 0);
   const receivingProjects = new Set(openDemands.map((demand) => demand.receiverId)).size;
@@ -130,6 +155,7 @@ export default function MarketDemand() {
 
   const handleOffer = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (isSubmittingOffer) return;
     const quantity = Number(offerQuantity);
     const passport = dataset.materials.find((item) => item.id === selectedPassportId);
     const demand = dataset.demands.find((item) => item.id === selectedDemandId);
@@ -141,22 +167,30 @@ export default function MarketDemand() {
       return;
     }
     setOfferError("");
-    const saved = await addOfferAction({
-      demandId: demand.id,
-      providerId,
-      passportId: selectedPassportId,
-      offeredQuantityT: quantity,
-      ...(offerPricePerT !== "" ? { pricePerT: Number(offerPricePerT) } : {}),
-    });
-    
-    if (!saved) return;
-    setSelectedDemandId(null);
-    setSelectedPassportId("");
-    setOfferQuantity("");
-    setOfferPricePerT("");
+    setIsSubmittingOffer(true);
+    try {
+      const saved = await addOfferAction({
+        demandId: demand.id,
+        providerId,
+        passportId: selectedPassportId,
+        offeredQuantityT: quantity,
+        ...(offerPricePerT !== "" ? { pricePerT: Number(offerPricePerT) } : {}),
+      });
+      
+      if (!saved) return;
+      setSelectedDemandId(null);
+      setSelectedPassportId("");
+      setOfferQuantity("");
+      setOfferPricePerT("");
+    } catch (err) {
+      setOfferError(err instanceof Error ? err.message : "Failed to submit offer.");
+    } finally {
+      setIsSubmittingOffer(false);
+    }
   };
 
   const handleSaveOfferDraft = async () => {
+    if (isSubmittingOffer) return;
     const quantity = Number(offerQuantity);
     const passport = dataset.materials.find((item) => item.id === selectedPassportId);
     const demand = dataset.demands.find((item) => item.id === selectedDemandId);
@@ -168,15 +202,17 @@ export default function MarketDemand() {
       return;
     }
     setOfferError("");
-    if (!await saveOfferDraftAction({ demandId: demand.id, providerId, passportId: passport.id, offeredQuantityT: quantity, ...(offerPricePerT !== "" ? { pricePerT: Number(offerPricePerT) } : {}) })) return;
-    setSelectedDemandId(null); setSelectedPassportId(""); setOfferQuantity(""); setOfferPricePerT("");
+    setIsSubmittingOffer(true);
+    try {
+      if (!await saveOfferDraftAction({ demandId: demand.id, providerId, passportId: passport.id, offeredQuantityT: quantity, ...(offerPricePerT !== "" ? { pricePerT: Number(offerPricePerT) } : {}) })) return;
+      setSelectedDemandId(null); setSelectedPassportId(""); setOfferQuantity(""); setOfferPricePerT("");
+    } catch (err) {
+      setOfferError(err instanceof Error ? err.message : "Failed to save draft offer.");
+    } finally {
+      setIsSubmittingOffer(false);
+    }
   };
 
-  const categoryCount = (id: DemandCategory) => id === "all"
-    ? categoryCounts.all
-    : id === "other"
-      ? categoryCounts.other
-      : categoryCounts[id];
 
   return (
     <div className="pb-16">
@@ -185,24 +221,17 @@ export default function MarketDemand() {
       <section className="relative">
         <VideoPanel
           video={ambientVideo.activeDemand}
-          aspect="h-[340px] sm:h-[365px] lg:h-[385px]"
+          aspect="min-h-[340px] sm:min-h-[365px] lg:min-h-[385px]"
           className="rounded-none border-0 shadow-none"
           scrim="bg-gradient-to-r from-[#14271b]/95 via-[#14271b]/75 to-[#14271b]/20"
         >
           <div className="relative z-10 flex h-full flex-col justify-center px-5 pt-24 pb-10 sm:px-9 sm:pt-24 lg:px-12 xl:px-16">
             <p className="w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d8e5d9] backdrop-blur-sm sm:text-xs">GreenLoop Operations</p>
-            <h1 className="mt-4 font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-[3.5rem]">Active Demand</h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-white/85 sm:text-base sm:leading-7">Receivers are asking for material. Offer yours directly using a Material Passport, your material’s digital record.</p>
-            <div className="mt-5 flex max-w-lg items-center gap-2.5 text-xs font-medium leading-5 text-white/75">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-[#d5e2d6]">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="size-4"><path d="M4 18V6l8-3 8 3v12l-8 3-8-3Z" /><path d="m4 6 8 3 8-3M12 9v12m-4-9 2 1m4 0 2-1" /></svg>
-              </span>
-              Help projects access recovered materials and reduce construction waste.
-            </div>
+            <h1 className="mt-4 font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-[3.5rem]">Active <span className="text-[#6ee584]">Demand</span></h1>
           </div>
         </VideoPanel>
 
-      <section aria-label="Demand summary" className="relative z-10 mx-3 -mt-5 grid grid-cols-2 gap-2 sm:mx-6 xl:mx-10 xl:grid-cols-4">
+      <section aria-label="Demand summary" className="relative z-10 mx-3 mt-4 grid grid-cols-2 gap-2 sm:mx-6 xl:mx-10 xl:grid-cols-4">
         {metrics.map((metric, index) => (
           <motion.div key={metric.label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: index * 0.07 }} className="flex min-h-[64px] items-center gap-2.5 rounded-[15px] border border-[#e8e5dc] bg-[#fffefa]/95 px-3 py-2 shadow-[0_6px_18px_rgba(26,42,31,0.09)] backdrop-blur-md dark:border-steel-700 dark:bg-[#17251d]/95 sm:px-3.5">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#eaf2ea] text-[#487454] dark:bg-[#284233] dark:text-[#b6d1bd]"><DemandMetricIcon kind={metric.kind} /></span>
@@ -233,26 +262,33 @@ export default function MarketDemand() {
           <div className="absolute inset-0 bg-[linear-gradient(to_bottom,#f6f5f0_0%,rgba(246,245,240,0.1)_12%,transparent_30%)] dark:bg-[linear-gradient(to_bottom,#101913_0%,rgba(16,25,19,0.1)_12%,transparent_30%)]" />
         </div>
         <div className="relative z-10">
-        <div className="mb-4">
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {DEMAND_CATEGORIES.map((item) => (
-              <button key={item.id} type="button" aria-pressed={category === item.id} onClick={() => setCategory(item.id)} className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all duration-200 hover:-translate-y-px ${category === item.id ? "border-[#315b3c] bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.16)] dark:border-[#527e5c] dark:bg-[#527e5c]" : "border-[#e3e3d9] bg-white/80 text-[#6f7b70] hover:border-[#b9c8ba] hover:bg-[#f1f5ef] hover:text-[#315c3d] dark:border-steel-700 dark:bg-[#17251d] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>
-                {item.label} <span className={`text-xs ${category === item.id ? "text-[#66806b] dark:text-[#a9c7b0]" : "text-[#a1a79f]"}`}>({categoryCount(item.id)})</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
         <SearchFilterBar
           searchValue={query}
           onSearchChange={setQuery}
           searchPlaceholder="Search material, location, receiver…"
           searchLabel="Search active demand"
-          activeFilterCount={[minimumT, maximumBudget, neededBy].filter(Boolean).length}
-          onClearFilters={() => { setMinimumT(""); setMaximumBudget(""); setNeededBy(""); }}
+          activeFilterCount={[category !== "all" ? category : "", minimumT, maximumBudget, neededBy].filter(Boolean).length}
+          onClearFilters={() => { setCategory("all"); setMinimumT(""); setMaximumBudget(""); setNeededBy(""); }}
           resultLabel={<span className="rounded-full border border-[#e3e3d9]/80 bg-[#f6f5f0]/90 px-2.5 py-1 text-[#55645a] shadow-sm backdrop-blur-sm dark:border-steel-700 dark:bg-[#17251d]/90 dark:text-gray-300">{`Showing ${filteredDemands.length} of ${openDemands.length} requests`}</span>}
           filters={
             <>
+              <label className="text-xs font-medium text-steel-600 dark:text-gray-300">
+                Material type
+                <select
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value as DemandCategory)}
+                  className="mt-1 block h-10 w-full rounded-lg border border-steel-300 bg-white px-3 text-sm dark:border-steel-700 dark:bg-[#17251d] dark:text-white"
+                >
+                  <option value="all">All Material Types</option>
+                  <option value="concrete">Concrete</option>
+                  <option value="brick">Brick</option>
+                  <option value="steel">Steel</option>
+                  <option value="timber">Timber / Wood</option>
+                  <option value="plasterboard">Plasterboard</option>
+                  <option value="glass">Glass</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
               <label className="text-xs font-medium text-steel-600 dark:text-gray-300">Minimum required tonnes<input type="number" min="0" value={minimumT} onChange={(event) => setMinimumT(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-steel-300 bg-white px-3 text-sm dark:border-steel-700 dark:bg-[#17251d] dark:text-white" /></label>
               <label className="text-xs font-medium text-steel-600 dark:text-gray-300">Maximum budget / tonne (₹)<input type="number" min="0" value={maximumBudget} onChange={(event) => setMaximumBudget(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-steel-300 bg-white px-3 text-sm dark:border-steel-700 dark:bg-[#17251d] dark:text-white" /></label>
               <label className="text-xs font-medium text-steel-600 dark:text-gray-300">Needed by<input type="date" value={neededBy} onChange={(event) => setNeededBy(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-steel-300 bg-white px-3 text-sm dark:border-steel-700 dark:bg-[#17251d] dark:text-white" /></label>
@@ -263,18 +299,39 @@ export default function MarketDemand() {
         </div>
 
         {filteredDemands.length === 0 ? (
-          <div className="border border-dashed border-[#d8ddd5] bg-white/60 px-6 py-12 text-center dark:border-steel-700 dark:bg-white/[0.02] rounded-surface">
-            <h2 className="font-archivo text-lg font-bold text-[#2c3e31] dark:text-white">{openDemands.length ? "No matching requests" : "No open material requests"}</h2>
-            <p className="mt-1 text-sm text-[#7a837b] dark:text-gray-400">{openDemands.length ? "Try another material name or category." : "New requests from receivers will appear here when they need material."}</p>
-            {openDemands.length > 0 && <button type="button" onClick={() => { setQuery(""); setCategory("all"); setMinimumT(""); setMaximumBudget(""); setNeededBy(""); }} className="mt-4 text-sm font-semibold text-[#416d4b] underline underline-offset-4 dark:text-[#b8d0bd]">Clear search and filters</button>}
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#ccd6ce] bg-gradient-to-b from-[#fbfbfa] to-[#f5f4ef] px-6 py-12 text-center shadow-xs dark:border-[#1f3727] dark:from-[#0e1913]/90 dark:to-[#08100c]/90">
+            <span className="flex size-14 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10 text-[#1e4631] shadow-xs dark:border-emerald-500/25 dark:bg-emerald-950/50 dark:text-[#00e599]">
+              <DemandMetricIcon kind="requests" />
+            </span>
+            <h2 className="mt-4 font-archivo text-xl font-bold tracking-tight text-ink-900 dark:text-white">
+              {openDemands.length ? "No matching material requests" : "No open material requests"}
+            </h2>
+            <p className="mt-2 max-w-md text-sm leading-relaxed text-steel-600 dark:text-steel-400">
+              {openDemands.length
+                ? "Try searching for a different material type, adjusting tonnage, or clearing filters."
+                : "Active requests from facilities needing material will appear here as soon as they are published."}
+            </p>
+            {openDemands.length > 0 && (
+              <button
+                type="button"
+                onClick={() => { setQuery(""); setCategory("all"); setMinimumT(""); setMaximumBudget(""); setNeededBy(""); }}
+                className="mt-6 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#1c3c2b] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-[#254f38] dark:bg-[#224833] dark:hover:bg-[#2b5a40]"
+              >
+                Clear search and filters
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid gap-detail">
-            {filteredDemands.map((demand, index) => {
+            {sortedDemands.map((demand, index) => {
               const receiver = dataset.receivers.find((item) => item.id === demand.receiverId);
               const isOffering = selectedDemandId === demand.id;
-              const availablePassports = dataset.materials.filter((item) => item.type === demand.materialType && (!demand.targetMaterialId || item.id === demand.targetMaterialId) && item.status !== "cancelled" && item.quantityT > dataset.bookings.filter((booking) => booking.materialId === item.id && booking.status !== "cancelled").reduce((sum, booking) => sum + booking.tonnesT, 0));
+              const availablePassports = dataset.materials.filter((item) => item.type === demand.materialType && (!demand.targetMaterialId || item.id === demand.targetMaterialId) && item.status !== "cancelled" && item.listingStatus !== "draft" && item.listingStatus !== "paused" && item.listingStatus !== "archived" && item.quantityT > dataset.bookings.filter((booking) => booking.materialId === item.id && booking.status !== "cancelled").reduce((sum, booking) => sum + booking.tonnesT, 0));
+              const existingOffer = myOffers.find((offer) => offer.demandId === demand.id);
+              const hasActiveOffer = Boolean(existingOffer && existingOffer.status !== "draft" && existingOffer.status !== "declined" && existingOffer.status !== "withdrawn");
               const image = materialMediaFor(demand.materialType);
+              const myCandidate = contextualMatch(dataset, { demandId: demand.id }).filter((c) => c.providerId === providerId)[0];
+              const isBestMatch = myCandidate?.isEligible && myCandidate.score >= 0.82;
               return (
                 <motion.article id={`demand-${demand.id}`} key={demand.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} whileHover={{ y: -3, transition: { duration: 0.18 } }} transition={{ delay: Math.min(index * 0.04, 0.2), duration: 0.35 }} className="group overflow-hidden border border-[#e5e2da] bg-white shadow-[0_5px_18px_rgba(26,42,31,0.055)] transition-[border-color,box-shadow] hover:border-[#bfccbf] hover:shadow-[0_14px_32px_rgba(26,42,31,0.11)] dark:border-steel-800 dark:bg-[#17251d] dark:hover:border-[#506957] rounded-[17px]">
                   <div className="grid lg:grid-cols-[112px_minmax(0,1fr)_220px]">
@@ -289,6 +346,21 @@ export default function MarketDemand() {
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <h2 className="font-archivo text-lg font-bold tracking-tight text-[#26362c] dark:text-white">{materialTypeLabel(demand.materialType)}</h2>
                         <StatusBadge status={demand.status} />
+                        {isBestMatch && (
+                          <span className="rounded-full bg-[#eaf4ec] px-2.5 py-0.5 text-xs font-semibold text-[#164b2d] dark:bg-[#164b2d]/50 dark:text-[#6ee584]">
+                            ★ Best match
+                          </span>
+                        )}
+                        {hasActiveOffer && (
+                          <span className={cn(
+                            "rounded-full px-2.5 py-0.5 text-xs font-bold shadow-xs",
+                            existingOffer?.status === "accepted"
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                              : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                          )}>
+                            {existingOffer?.status === "accepted" ? "✓ Offer Accepted" : `Under Negotiation (${existingOffer?.offeredQuantityT.toFixed(1)} t)`}
+                          </span>
+                        )}
                         {demand.targetProviderId === providerId && (
                           <span className="rounded-full bg-loop-100 px-2 py-0.5 text-xs font-semibold text-loop-800 dark:bg-loop-900 dark:text-loop-200">Direct Request</span>
                         )}
@@ -338,19 +410,100 @@ export default function MarketDemand() {
                         </div>}
                       </div>
                       <div className="flex shrink-0 flex-row gap-2 sm:flex-col lg:mt-2">
-                        {!isOffering && <button type="button" onClick={() => { setSelectedDemandId(demand.id); setSelectedPassportId(""); setOfferQuantity(""); setOfferError(""); }} className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#315f3d] px-3 text-xs font-semibold text-white transition hover:bg-[#274d32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#315f3d] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1c2b22] sm:flex-none">Offer material <span aria-hidden="true">→</span></button>}
-                        {isOffering && <button type="button" onClick={() => setSelectedDemandId(null)} className="inline-flex min-h-10 flex-1 items-center justify-center rounded-lg border border-[#cbd4ca] bg-white px-3 text-xs font-semibold text-[#3f5946] hover:bg-[#f0f4ef] dark:border-steel-700 dark:bg-transparent dark:text-gray-200">Close offer form</button>}
+                        {hasActiveOffer ? (
+                          <Link
+                            to={`/app/negotiations/${existingOffer?.id}`}
+                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#144927] px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1f6236] dark:bg-[#286a3e] sm:flex-none"
+                          >
+                            View Negotiation <span aria-hidden="true">→</span>
+                          </Link>
+                        ) : !isOffering ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDemandId(demand.id);
+                              if (availablePassports.length > 0) {
+                                const p = availablePassports[0];
+                                const committedT = dataset.bookings
+                                  .filter((booking) => booking.materialId === p.id && booking.status !== "cancelled")
+                                  .reduce((total, booking) => total + booking.tonnesT, 0);
+                                const availableT = Math.max(0, p.quantityT - committedT);
+                                setSelectedPassportId(p.id);
+                                setOfferQuantity(String(Math.min(demand.requiredT, availableT)));
+                                setOfferPricePerT(p.pricePerT !== undefined ? String(p.pricePerT) : demand.budgetPerT !== undefined ? String(demand.budgetPerT) : "");
+                              } else {
+                                setSelectedPassportId("");
+                                setOfferQuantity("");
+                                setOfferPricePerT("");
+                              }
+                              setOfferError("");
+                            }}
+                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#315f3d] px-3 text-xs font-semibold text-white transition hover:bg-[#274d32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#315f3d] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#1c2b22] sm:flex-none"
+                          >
+                            Offer material <span aria-hidden="true">→</span>
+                          </button>
+                        ) : null}
+                        {isOffering && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDemandId(null)}
+                            className="inline-flex min-h-10 flex-1 items-center justify-center rounded-lg border border-[#cbd4ca] bg-white px-3 text-xs font-semibold text-[#3f5946] hover:bg-[#f0f4ef] dark:border-steel-700 dark:bg-transparent dark:text-gray-200"
+                          >
+                            Close offer form
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
 
                   {isOffering && (
                     <div className="border-t border-[#e9e6de] bg-white dark:border-steel-800 dark:bg-[#17251d] gl-card-pad">
+                      {/* Carried Demand Specifications Banner */}
+                      <div className="mb-4 rounded-xl border border-[#dce8db] bg-[#f5f9f4] p-3.5 text-xs dark:border-steel-700 dark:bg-[#1c2c20]">
+                        <div className="flex items-center justify-between">
+                          <p className="font-archivo text-xs font-bold uppercase tracking-wider text-[#35613d] dark:text-[#a0cca7]">
+                            Carried Demand Specifications
+                          </p>
+                          <span className="text-[10px] text-[#6d7970] dark:text-gray-400">Values prefilled into offer below</span>
+                        </div>
+                        <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          <div>
+                            <span className="text-[#6d7970] dark:text-gray-400">Target Facility:</span>
+                            <p className="font-semibold text-[#1e2f23] dark:text-white truncate">{receiver?.name ?? demand.receiverId}</p>
+                          </div>
+                          <div>
+                            <span className="text-[#6d7970] dark:text-gray-400">Destination:</span>
+                            <p className="font-semibold text-[#1e2f23] dark:text-white truncate">{demand.location || receiver?.location || "Destination on request"}</p>
+                          </div>
+                          <div>
+                            <span className="text-[#6d7970] dark:text-gray-400">Required Quantity:</span>
+                            <p className="font-semibold text-[#1e2f23] dark:text-white">{demand.requiredT.toFixed(1)} t</p>
+                          </div>
+                          <div>
+                            <span className="text-[#6d7970] dark:text-gray-400">Target Timeline:</span>
+                            <p className="font-semibold text-[#1e2f23] dark:text-white">{formatDate(demand.period)}</p>
+                          </div>
+                        </div>
+                      </div>
+
                       <h3 className="font-archivo text-lg font-bold text-[#26362c] dark:text-white">Choose a Material Passport</h3>
                       <p className="mt-1 text-sm text-[#778078] dark:text-gray-400">A Material Passport is your material’s digital record, including its quantity and evidence.</p>
                       {availablePassports.length === 0 ? (
-                        <div className="mt-4 border border-[#e8e5dd] bg-[#f8f7f2] p-4 text-sm text-[#667168] dark:border-steel-800 dark:bg-white/[0.03] dark:text-gray-300 rounded-surface">
-                          You don’t have any surveyed passports for {materialTypeLabel(demand.materialType)}. <a href="/app/materials/new" className="font-semibold text-[#416d4b] underline underline-offset-2 dark:text-[#b8d0bd]">Add Material</a> first.
+                        <div className="mt-4 rounded-xl border border-[#e8e5dd] bg-[#f8f7f2] p-4 text-sm text-[#667168] dark:border-steel-800 dark:bg-white/[0.03] dark:text-gray-300">
+                          <p className="font-semibold text-[#28392d] dark:text-white">
+                            No surplus {materialTypeLabel(demand.materialType)} available
+                          </p>
+                          <p className="mt-1 text-xs">
+                            You do not currently have any published material passports with available surplus volume matching this material type.
+                          </p>
+                          <div className="mt-3">
+                            <Link
+                              to={`/app/materials/new?type=${encodeURIComponent(demand.materialType)}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#315f3d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#274d32]"
+                            >
+                              + Survey &amp; Add {materialTypeLabel(demand.materialType)}
+                            </Link>
+                          </div>
                         </div>
                       ) : (
                         <form onSubmit={handleOffer} className="mt-4 space-y-4">
@@ -363,7 +516,21 @@ export default function MarketDemand() {
                                 const photo = materialMedia(passport)[0];
                                 return (
                                   <label key={passport.id} className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${selectedPassportId === passport.id ? "border-[#5c8967] bg-[#eef4ed] dark:bg-[#294334]" : "border-[#e5e2da] bg-white hover:border-[#b9c8ba] dark:border-steel-800 dark:bg-[#17251d]"}`}>
-                                    <input type="radio" name="passport" value={passport.id} checked={selectedPassportId === passport.id} onChange={() => setSelectedPassportId(passport.id)} required className="mt-1 accent-[#39714b]" />
+                                    <input
+                                      type="radio"
+                                      name="passport"
+                                      value={passport.id}
+                                      checked={selectedPassportId === passport.id}
+                                      onChange={() => {
+                                        setSelectedPassportId(passport.id);
+                                        setOfferQuantity(String(Math.min(demand.requiredT, availableT)));
+                                        if (passport.pricePerT !== undefined) {
+                                          setOfferPricePerT(String(passport.pricePerT));
+                                        }
+                                      }}
+                                      required
+                                      className="mt-1 accent-[#39714b]"
+                                    />
                                     {photo && <img src={photo.src} alt={photo.caption} className="size-16 shrink-0 rounded-md object-cover" />}
                                     <span className="min-w-0 text-xs">
                                       <span className="block font-semibold text-[#26362c] dark:text-white">{materialTypeLabel(passport.type)} · {availableT.toFixed(1)} t available</span>
@@ -390,8 +557,8 @@ export default function MarketDemand() {
                           </div>
                           {offerError && <p role="alert" className="text-sm text-error-500">{offerError}</p>}
                           <div className="flex flex-wrap gap-2">
-                            <Button size="sm" type="submit">Send offer</Button>
-                            <Button variant="outline" size="sm" type="button" onClick={handleSaveOfferDraft}>Save Draft</Button>
+                            <Button id="send-offer-btn" size="sm" type="submit" disabled={isSubmittingOffer}>{isSubmittingOffer ? "Sending..." : "Send offer"}</Button>
+                            <Button variant="outline" size="sm" type="button" disabled={isSubmittingOffer} onClick={handleSaveOfferDraft}>{isSubmittingOffer ? "Saving..." : "Save Draft"}</Button>
                             <Button variant="outline" size="sm" type="button" onClick={() => setSelectedDemandId(null)}>Cancel</Button>
                           </div>
                         </form>
@@ -416,7 +583,15 @@ export default function MarketDemand() {
           </div>
         </div>
         {myOffers.length === 0 ? (
-          <p className="px-5 py-5 text-sm text-[#778078] dark:text-gray-400">No offers submitted yet.</p>
+          <div className="flex flex-col items-center justify-center py-12 px-6 text-center">
+            <span className="flex size-12 items-center justify-center rounded-2xl border border-emerald-500/20 bg-emerald-500/10 text-[#1e4631] dark:border-emerald-500/20 dark:bg-emerald-950/40 dark:text-[#00e599]">
+              <DemandMetricIcon kind="matched" />
+            </span>
+            <p className="mt-3 font-archivo text-base font-bold text-ink-900 dark:text-white">No offers submitted yet</p>
+            <p className="mt-1 max-w-sm text-xs leading-relaxed text-steel-600 dark:text-steel-400">
+              Select an open request above and offer your surveyed Material Passports to begin bilateral negotiation.
+            </p>
+          </div>
         ) : (
           <div className="divide-y divide-[#eeeae2] dark:divide-steel-800">
             {myOffers.map((offer) => {

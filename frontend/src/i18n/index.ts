@@ -31,16 +31,28 @@ const initialLng =
   savedLng ||
   (resources[browserLng as keyof typeof resources] ? browserLng : fallbackLng);
 
+function normalizeBraces<T>(obj: T): T {
+  if (typeof obj === "string") {
+    return obj.replace(/\{+([a-zA-Z0-9_]+)\}+/g, "{{$1}}") as unknown as T;
+  }
+  if (obj && typeof obj === "object") {
+    const out: Record<string, unknown> | unknown[] = Array.isArray(obj) ? [] : {};
+    for (const [k, v] of Object.entries(obj)) {
+      (out as Record<string, unknown>)[k] = normalizeBraces(v);
+    }
+    return out as T;
+  }
+  return obj;
+}
+
 i18n.use(initReactI18next).init({
-  resources,
+  resources: normalizeBraces(resources),
   lng: initialLng,
   fallbackLng,
   defaultNS,
   ns: ["common"],
   interpolation: {
     escapeValue: false, // React already escapes values
-    prefix: "{",
-    suffix: "}",
   },
 });
 

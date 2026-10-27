@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { choice, requireThat, text } from '../validation.mjs';
+import { calculateLandedCost } from '../../../shared/domain/landedCost.ts';
 
 export function createDatasetService({ datasetModel, userModel, negotiationModel, paymentModel, supportModel, adminModel, auctionModel, monetizationService }) {
   const visible = (dataset, user) => {
@@ -33,11 +34,52 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
       const account = providerUserId && userModel.publicContact(providerUserId);
       const project = dataset.projects.find(item => item.id === material.projectId);
       if (!account || !project || material.archivedAt) return [];
+      if (material.listingStatus === 'draft' || material.listingStatus === 'paused' || material.listingStatus === 'archived') return [];
       const profile = account.profile;
       const committedT = dataset.bookings.filter(booking => booking.materialId === material.id && booking.status !== 'cancelled').reduce((total, booking) => total + booking.tonnesT, 0);
       const availableT = Math.max(0, material.quantityT - committedT - (auctionModel?.reservedForMaterial(material.id) ?? 0));
       if (availableT <= 0) return [];
-      return [{ materialId: material.id, providerId: providerUserId, providerName: profile.name || profile.organization || 'Provider', organization: profile.organization || profile.name || 'Provider', location: profile.location || project.location, projectId: project.id, projectName: project.name, projectLocation: project.location, materialType: material.type, quantityT: material.quantityT, availableT, condition: material.condition, grade: material.grade, ...(monetizationService?.listingMeta(material.id,providerUserId) ?? {}), ...(material.pricePerT !== undefined ? { pricePerT: material.pricePerT } : {}), ...(material.availableFrom ? { availableFrom: material.availableFrom } : {}), ...(material.geo || project.geo ? { geo: material.geo ?? project.geo } : {}) }];
+      return [{
+        materialId: material.id,
+        providerId: providerUserId,
+        providerName: profile.name || profile.organization || 'Provider',
+        organization: profile.organization || profile.name || 'Provider',
+        location: profile.location || project.location,
+        projectId: project.id,
+        projectName: project.name,
+        projectLocation: project.location,
+        materialType: material.type,
+        quantityT: material.quantityT,
+        availableT,
+        condition: material.condition,
+        grade: material.grade,
+        listingStatus: material.listingStatus || 'published',
+        verificationStatus: material.verificationStatus ?? 'unverified',
+        ...(material.name ? { name: material.name } : {}),
+        ...(material.dimensions ? { dimensions: material.dimensions } : {}),
+        ...(material.provenance ? { provenance: material.provenance } : {}),
+        ...(material.verificationNotes ? { verificationNotes: material.verificationNotes } : {}),
+        ...(material.rejectionReason ? { rejectionReason: material.rejectionReason } : {}),
+        ...(material.verifiedAt ? { verifiedAt: material.verifiedAt } : {}),
+        ...(material.verifiedBy ? { verifiedBy: material.verifiedBy } : {}),
+        evidence: (material.evidence ?? []).map(e => ({
+          kind: e.kind,
+          label: e.label,
+          recordedAt: e.recordedAt,
+          ...(e.id ? { id: e.id } : {}),
+          ...(e.ref ? { ref: e.ref } : {}),
+          ...(e.status ? { status: e.status } : {}),
+          ...(e.notes ? { notes: e.notes } : {}),
+          ...(e.metadata ? { metadata: e.metadata } : {}),
+        })),
+        ...(material.surveyNotes ? { surveyNotes: material.surveyNotes } : {}),
+        ...(material.confidence !== undefined ? { confidence: material.confidence } : {}),
+        ...(material.quantityRangeT ? { quantityRangeT: material.quantityRangeT } : {}),
+        ...(monetizationService?.listingMeta(material.id, providerUserId) ?? {}),
+        ...(material.pricePerT !== undefined ? { pricePerT: material.pricePerT } : {}),
+        ...(material.availableFrom ? { availableFrom: material.availableFrom } : {}),
+        ...(material.geo || project.geo ? { geo: material.geo ?? project.geo } : {}),
+      }];
     }) : [];
     const userSupportRequests = (dataset.supportRequests ?? []).filter(item => item.email === user.email);
     supportModel.ensureRequests(userSupportRequests);
@@ -70,7 +112,7 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
     const dataset = datasetModel.load();
     if (current.workspaces.includes('receiver') && !current.receiverId) {
       current.receiverId = `R-${randomUUID()}`;
-      dataset.receivers.push({ id: current.receiverId, name: current.organization || current.name || current.email, location: current.location || '', dailyIntakeT: 0, currentStockT: 0, acceptedTypes: [], distanceKm: 0, distanceKnown: false });
+      dataset.receivers.push({ id: current.receiverId, name: current.organization || current.name || current.email, location: current.location || '', dailyIntakeT: 0, currentStockT: 0, acceptedTypes: [], distanceKm: 0, distanceKnown: false, researchHistory: [], manualDetailsHistory: [] });
       datasetModel.assignOwner(current.receiverId, current.id);
     }
     if (input.websiteUrl !== undefined) {
@@ -99,5 +141,49 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
     },
     visible,
     updateProfile,
+    calculateLandedCost(input) {
+      requireThat(input && typeof input === 'object', 'Landed cost input object is required.', 400);
+      let materialType = input.materialType;
+      let pricePerT = input.pricePerT;
+      let quantityT = input.quantityT;
+      let distanceKm = input.distanceKm;
+      let distanceKnown = input.distanceKnown;
+      let destination = input.destination;
+
+      const dataset = datasetModel.load();
+      if (input.materialId) {
+        const material = dataset.materials.find(m => m.id === input.materialId);
+        if (material) {
+          if (!materialType) materialType = material.type;
+          if (pricePerT === undefined) pricePerT = material.pricePerT;
+          if (quantityT === undefined) quantityT = material.quantityT;
+        }
+      }
+      if (input.receiverId) {
+        const receiver = dataset.receivers.find(r => r.id === input.receiverId);
+        if (receiver) {
+          if (distanceKm === undefined) distanceKm = receiver.distanceKm;
+          if (distanceKnown === undefined) distanceKnown = receiver.distanceKnown;
+          if (!destination) destination = receiver.location;
+        }
+      }
+
+      requireThat(materialType && typeof materialType === 'string', 'Material type is required.', 400);
+      const qty = Number(quantityT ?? 1);
+      requireThat(Number.isFinite(qty) && qty >= 0, 'Quantity must be a non-negative number.', 400);
+
+      return calculateLandedCost({
+        materialType,
+        quantityT: qty,
+        pricePerT: pricePerT !== undefined && pricePerT !== null ? Number(pricePerT) : null,
+        distanceKm: distanceKm !== undefined ? Number(distanceKm) : undefined,
+        distanceKnown,
+        transportCostPerT: input.transportCostPerT !== undefined ? Number(input.transportCostPerT) : undefined,
+        handlingCostPerT: input.handlingCostPerT !== undefined ? Number(input.handlingCostPerT) : undefined,
+        testingCostPerT: input.testingCostPerT !== undefined ? Number(input.testingCostPerT) : undefined,
+        materialId: input.materialId,
+        destination,
+      });
+    },
   };
 }

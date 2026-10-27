@@ -9,5 +9,24 @@ export function createPaymentsController(paymentService) {
       sendJson(res, 200, result);
       return true;
     },
+    async getSession({ res, params }) {
+      const session = paymentService.getSession(params.reference);
+      if (!session) {
+        sendJson(res, 404, { error: 'Payment session not found or expired.' });
+        return true;
+      }
+      sendJson(res, 200, { session });
+      return true;
+    },
+    async approveSession({ res, params }) {
+      const result = paymentService.approveSession(params.reference);
+      sendJson(res, 200, { success: true, session: result });
+      return true;
+    },
+    async cancelSession({ res, params }) {
+      const result = paymentService.cancelSession(params.reference);
+      sendJson(res, 200, { success: true, session: result });
+      return true;
+    },
   };
 }

@@ -34,7 +34,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login: (email, password, remember) => authenticate("/auth/login", { email, password, remember }),
     createAccount: (details, password) => authenticate("/auth/register", { ...details, password }),
     addWorkspaces: roles => updateUser({ workspaces: roles }),
-    setActiveWorkspace: role => updateUser({ activeWorkspace: role }), updateUser, logout,
+    setActiveWorkspace: async (role) => {
+      const current = user?.workspaces || [];
+      if (!current.includes(role)) {
+        return updateUser({
+          workspaces: [...new Set([...current, role])],
+          activeWorkspace: role,
+        });
+      }
+      return updateUser({ activeWorkspace: role });
+    },
+    updateUser,
+    logout,
   }}>
     {error && <div role="alert" className="fixed inset-x-0 top-0 z-99999 flex items-center justify-center gap-3 bg-error-600 px-4 py-3 text-sm text-white">{error}<button type="button" className="underline" onClick={() => setReload(value => value + 1)}>{t("backend.retryConnection")}</button></div>}
     {children}

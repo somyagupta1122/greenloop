@@ -526,11 +526,16 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center border-2 border-dashed border-steel-300 bg-white/50 p-12 text-center dark:border-steel-800 dark:bg-white/[0.02]", className)}>
-      <span className="flex size-10 items-center justify-center rounded-full border border-steel-300 text-steel-500 dark:border-steel-700 dark:text-steel-400" aria-hidden="true">◻</span>
-      <h3 className="mt-4 font-archivo text-lg font-bold text-ink-900 dark:text-white">{title}</h3>
-      {body && <p className="mt-1 max-w-sm text-theme-sm text-gray-500 dark:text-gray-400">{body}</p>}
-      {action && <div className="mt-5">{action}</div>}
+    <div className={cn("flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#ccd6ce] bg-gradient-to-b from-[#fbfbfa] to-[#f5f4ef] px-6 py-12 text-center shadow-xs dark:border-[#1f3727] dark:from-[#0e1913]/90 dark:to-[#08100c]/90", className)}>
+      <span className="flex size-14 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10 text-[#1e4631] shadow-xs dark:border-emerald-500/25 dark:bg-emerald-950/50 dark:text-[#00e599]" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
+          <path d="m4.3 7.6 7.7 4.3 7.7-4.3M12 12v9" />
+        </svg>
+      </span>
+      <h3 className="mt-4 font-archivo text-xl font-bold tracking-tight text-ink-900 dark:text-white">{title}</h3>
+      {body && <p className="mt-2 max-w-md text-sm leading-relaxed text-steel-600 dark:text-steel-400">{body}</p>}
+      {action && <div className="mt-6">{action}</div>}
     </div>
   );
 }

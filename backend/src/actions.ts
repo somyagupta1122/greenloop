@@ -19,6 +19,9 @@ import type {
   GreenLoopDataset,
   MaterialOffer,
   MaterialPassport,
+  MaterialProvenance,
+  PassportVerificationAuditEntry,
+  PassportVerificationStatus,
   Project,
   ReceiverDaySlot,
   SupportRequest,
@@ -31,7 +34,7 @@ type RequestCapacityAction = (input: {
   tonnesT: number;
 }) => void;
 type CancelBookingAction = (input: { bookingId: string; reason?: string }) => void;
-type DispatchAction = (input: { bookingId: string }) => void;
+type DispatchAction = (input: { bookingId: string; documents?: Evidence[] }) => void;
 type VerifyAction = (input: { bookingId: string } & Omit<DeliveryInput, "bookingId" | "actor" | "at">) => void;
 type AddMaterialAction = (input: Omit<MaterialPassport, "id" | "status" | "surveyedAt">) => MaterialPassport;
 type AddDemandInput = Omit<DemandRecord, "id" | "status" | "createdAt" | "receiverId"> & { receiverId?: string };
@@ -100,7 +103,7 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
     if (!record || dataset.bookings.some(item => item.materialId === id)) return false;
     const activeOffers = (dataset.offers ?? []).some(item => item.passportId === id && ["pending", "accepted"].includes(item.status));
     if (activeOffers && (input.type !== record.type || input.condition !== record.condition || input.grade !== record.grade)) return false;
-    const updated: MaterialPassport = { ...record, ...input, pricePerT: input.pricePerT ?? undefined, availableFrom: input.availableFrom ?? undefined, quantityRangeT: [Math.min(record.quantityRangeT[0], input.quantityT), Math.max(record.quantityRangeT[1], input.quantityT)], originalQuantity: input.quantityT / (record.conversionFactor || 1) };
+    const updated: MaterialPassport = { ...record, ...input, pricePerT: input.pricePerT ?? undefined, availableFrom: input.availableFrom ?? undefined, quantityRangeT: [Math.min(record.quantityRangeT[0], input.quantityT), Math.max(record.quantityRangeT[1], input.quantityT)], originalQuantity: input.quantityT / (record.conversionFactor || 1), ...(input.reusable !== undefined ? { reusable: input.reusable } : {}), ...(input.geo ? { geo: input.geo } : {}) };
     dataset = { ...dataset, materials: dataset.materials.map(item => item.id === id ? updated : item), events: [...dataset.events, eventFor(dataset, "material.updated", actor, `Material passport ${id} updated`, [id, record.projectId])] };
     return true;
   };
@@ -109,6 +112,245 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
     if (!record || dataset.bookings.some(item => item.materialId === id) || dataset.verifications.some(item => item.materialId === id)) return false;
     dataset = { ...dataset, materials: dataset.materials.map(item => item.id === id ? { ...item, archivedAt: new Date().toISOString() } : item), allocations: dataset.allocations.map(item => item.materialId === id ? { ...item, status: "cancelled" as const } : item), offers: (dataset.offers ?? []).map(item => item.passportId === id ? { ...item, status: "withdrawn" as const, archivedAt: new Date().toISOString() } : item), events: [...dataset.events, eventFor(dataset, "material.deleted", actor, `Material passport ${id} deleted`, [id, record.projectId])] };
     return true;
+  };
+  const setMaterialListingStatusAction = (id: string, status: "draft" | "published" | "paused" | "archived") => {
+    const record = dataset.materials.find(item => item.id === id);
+    if (!record) return false;
+    const updated: MaterialPassport = {
+      ...record,
+      listingStatus: status,
+      ...(status === "published" ? { archivedAt: undefined } : {}),
+    };
+    dataset = {
+      ...dataset,
+      materials: dataset.materials.map(item => item.id === id ? updated : item),
+      events: [...dataset.events, eventFor(dataset, `material.listing_${status}`, actor, `Material passport ${id} listing status set to ${status}`, [id, record.projectId])],
+    };
+    return true;
+  };
+
+  const addMaterialEvidenceAction = (materialId: string, item: Evidence) => {
+    const record = dataset.materials.find(m => m.id === materialId && !m.archivedAt);
+    if (!record) return false;
+    const isAlreadyAttached = (record.evidence ?? []).some(e => (item.ref && e.ref === item.ref) || (item.id && e.id === item.id));
+    if (isAlreadyAttached) {
+      return record;
+    }
+    const at = new Date().toISOString();
+    const evidenceList = [...(record.evidence ?? []), item];
+    const fromStatus: PassportVerificationStatus = record.verificationStatus ?? "unverified";
+    const toStatus: PassportVerificationStatus = fromStatus === "unverified" || fromStatus === "rejected" ? "evidence-submitted" : fromStatus;
+    const auditEntry: PassportVerificationAuditEntry = {
+      at,
+      actor: actor.name || "Provider",
+      action: "evidence_added",
+      fromStatus,
+      toStatus,
+      notes: `Added ${item.kind} evidence: ${item.label}`,
+    };
+    const updated: MaterialPassport = {
+      ...record,
+      evidence: evidenceList,
+      verificationStatus: toStatus,
+      verificationAudit: [...(record.verificationAudit ?? []), auditEntry],
+    };
+    dataset = {
+      ...dataset,
+      materials: dataset.materials.map(m => m.id === materialId ? updated : m),
+      events: [...dataset.events, eventFor(dataset, "material.evidence_added", actor, `Added ${item.kind} evidence to passport ${materialId}`, [materialId, record.projectId])],
+    };
+    return updated;
+  };
+
+  const removeMaterialEvidenceAction = (materialId: string, evidenceRefOrId: string) => {
+    const record = dataset.materials.find(m => m.id === materialId && !m.archivedAt);
+    if (!record) return false;
+    const existing = (record.evidence ?? []).find((e, idx) => e.id === evidenceRefOrId || e.ref === evidenceRefOrId || `${record.id}:${idx}` === evidenceRefOrId);
+    if (!existing) return false;
+    const at = new Date().toISOString();
+    const evidenceList = (record.evidence ?? []).filter((e, idx) => e.id !== evidenceRefOrId && e.ref !== evidenceRefOrId && `${record.id}:${idx}` !== evidenceRefOrId);
+    const fromStatus: PassportVerificationStatus = record.verificationStatus ?? "unverified";
+    const toStatus: PassportVerificationStatus = evidenceList.length === 0 ? "unverified" : fromStatus;
+    const auditEntry: PassportVerificationAuditEntry = {
+      at,
+      actor: actor.name || "Provider",
+      action: "evidence_removed",
+      fromStatus,
+      toStatus,
+      notes: `Removed ${existing.kind} evidence: ${existing.label}`,
+    };
+    const updated: MaterialPassport = {
+      ...record,
+      evidence: evidenceList,
+      verificationStatus: toStatus,
+      verificationAudit: [...(record.verificationAudit ?? []), auditEntry],
+    };
+    dataset = {
+      ...dataset,
+      materials: dataset.materials.map(m => m.id === materialId ? updated : m),
+      events: [...dataset.events, eventFor(dataset, "material.evidence_removed", actor, `Removed evidence from passport ${materialId}`, [materialId, record.projectId])],
+    };
+    return updated;
+  };
+
+  const submitPassportForReviewAction = (materialId: string, notes?: string) => {
+    const record = dataset.materials.find(m => m.id === materialId && !m.archivedAt);
+    if (!record || !record.evidence?.length) return false;
+    const at = new Date().toISOString();
+    const fromStatus: PassportVerificationStatus = record.verificationStatus ?? "unverified";
+    const auditEntry: PassportVerificationAuditEntry = {
+      at,
+      actor: actor.name || "Provider",
+      action: "submitted_for_review",
+      fromStatus,
+      toStatus: "under-review",
+      notes: notes || "Passport submitted for verification review",
+    };
+    const updated: MaterialPassport = {
+      ...record,
+      verificationStatus: "under-review",
+      verificationNotes: notes || record.verificationNotes,
+      rejectionReason: undefined,
+      verificationAudit: [...(record.verificationAudit ?? []), auditEntry],
+    };
+    dataset = {
+      ...dataset,
+      materials: dataset.materials.map(m => m.id === materialId ? updated : m),
+      events: [...dataset.events, eventFor(dataset, "material.submitted_for_review", actor, `Material passport ${materialId} submitted for compliance review`, [materialId, record.projectId])],
+    };
+    return updated;
+  };
+
+  const reviewPassportAction = (input: {
+    materialId: string;
+    status: "verified" | "rejected";
+    notes?: string;
+    rejectionReason?: string;
+    reviewerName?: string;
+    evidenceReviews?: Array<{ refOrId: string; status: "valid" | "rejected"; notes?: string; rejectionReason?: string }>;
+  }) => {
+    const record = dataset.materials.find(m => m.id === input.materialId && !m.archivedAt);
+    if (!record) return false;
+    const at = new Date().toISOString();
+    const reviewer = input.reviewerName || actor.name || "Reviewer";
+    const fromStatus: PassportVerificationStatus = record.verificationStatus ?? "unverified";
+
+    let evidenceList = [...(record.evidence ?? [])];
+    if (input.evidenceReviews?.length) {
+      evidenceList = evidenceList.map((e, idx) => {
+        const review = input.evidenceReviews?.find(r => r.refOrId === e.id || r.refOrId === e.ref || r.refOrId === `${record.id}:${idx}`);
+        if (!review) return e;
+        return {
+          ...e,
+          status: review.status,
+          notes: review.notes ?? e.notes,
+          rejectionReason: review.rejectionReason ?? (review.status === "rejected" ? review.notes : undefined),
+          verifiedAt: at,
+          verifiedBy: reviewer,
+        };
+      });
+    } else if (input.status === "verified") {
+      evidenceList = evidenceList.map(e => ({
+        ...e,
+        status: e.status === "rejected" ? ("rejected" as const) : ("valid" as const),
+        verifiedAt: at,
+        verifiedBy: reviewer,
+      }));
+    }
+
+    const auditEntry: PassportVerificationAuditEntry = {
+      at,
+      actor: reviewer,
+      action: input.status === "verified" ? "verified" : "rejected",
+      fromStatus,
+      toStatus: input.status,
+      reviewer,
+      notes: input.notes || (input.status === "rejected" ? input.rejectionReason : "Passport verification completed"),
+      rejectionReason: input.rejectionReason,
+    };
+
+    const updated: MaterialPassport = {
+      ...record,
+      evidence: evidenceList,
+      verificationStatus: input.status,
+      verificationNotes: input.notes,
+      rejectionReason: input.status === "rejected" ? input.rejectionReason : undefined,
+      verifiedAt: input.status === "verified" ? at : undefined,
+      verifiedBy: input.status === "verified" ? reviewer : undefined,
+      reviewedAt: at,
+      reviewedBy: reviewer,
+      verificationAudit: [...(record.verificationAudit ?? []), auditEntry],
+    };
+
+    dataset = {
+      ...dataset,
+      materials: dataset.materials.map(m => m.id === input.materialId ? updated : m),
+      events: [...dataset.events, eventFor(dataset, input.status === "verified" ? "material.passport_verified" : "material.passport_rejected", actor, `Material passport ${input.materialId} ${input.status}: ${input.notes || input.rejectionReason || ""}`, [input.materialId, record.projectId])],
+    };
+    return updated;
+  };
+
+  const updateMaterialPassportDetailsAction = (
+    materialId: string,
+    input: { name?: string; dimensions?: string; provenance?: MaterialProvenance; surveyNotes?: string }
+  ) => {
+    const record = dataset.materials.find(m => m.id === materialId && !m.archivedAt);
+    if (!record) return false;
+    const at = new Date().toISOString();
+    const auditEntry: PassportVerificationAuditEntry = {
+      at,
+      actor: actor.name || "Provider",
+      action: "details_updated",
+      fromStatus: record.verificationStatus ?? "unverified",
+      toStatus: record.verificationStatus ?? "unverified",
+      notes: "Updated passport identity, dimensions, or provenance",
+    };
+    const updated: MaterialPassport = {
+      ...record,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.dimensions !== undefined ? { dimensions: input.dimensions } : {}),
+      ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
+      ...(input.surveyNotes !== undefined ? { surveyNotes: input.surveyNotes } : {}),
+      verificationAudit: [...(record.verificationAudit ?? []), auditEntry],
+    };
+    dataset = {
+      ...dataset,
+      materials: dataset.materials.map(m => m.id === materialId ? updated : m),
+      events: [...dataset.events, eventFor(dataset, "material.details_updated", actor, `Material passport ${materialId} details updated`, [materialId, record.projectId])],
+    };
+    return updated;
+  };
+  const bulkImportMaterialsAction = (items: Array<Omit<MaterialPassport, "id" | "status" | "surveyedAt">>) => {
+    const created: MaterialPassport[] = [];
+    const events: DomainEvent[] = [];
+    let nextNum = Math.max(1000, ...dataset.materials.map((item) => Number(item.id.replace("MP-", "")) || 0));
+
+    for (const input of items) {
+      nextNum += 1;
+      const at = new Date().toISOString();
+      const initialStatus = input.verificationStatus || (input.evidence && input.evidence.length > 0 ? "evidence-submitted" : "unverified");
+      const newMaterial: MaterialPassport = {
+        ...input,
+        id: `MP-${nextNum}`,
+        status: "surveyed",
+        surveyedAt: at,
+        listingStatus: input.listingStatus || "published",
+        verificationStatus: initialStatus,
+        verificationAudit: input.verificationAudit ?? [],
+      };
+      created.push(newMaterial);
+      events.push(eventFor(dataset, "material.surveyed", ACTOR_A,
+        `Surveyed ${newMaterial.quantityT} t of ${newMaterial.type}`,
+        [newMaterial.id, newMaterial.projectId], undefined, at));
+    }
+
+    dataset = {
+      ...dataset,
+      materials: [...created, ...dataset.materials],
+      events: [...dataset.events, ...events],
+    };
+
+    return created;
   };
   const updateDemandAction = (id: string, input: DemandUpdate) => {
     const record = dataset.demands.find(item => item.id === id && !item.archivedAt);
@@ -136,11 +378,23 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
         .filter((booking) => booking.materialId === input.materialId && booking.status !== "cancelled")
         .reduce((total, booking) => total + booking.tonnesT, 0);
       if (input.tonnesT > material.quantityT - committedT + 1e-9) return prev;
-      return requestCapacity(prev, {
+      const res = requestCapacity(prev, {
         ...input,
         actor: ACTOR_A,
         at: new Date().toISOString(),
-      }).dataset;
+      });
+      const matchingDemand = prev.demands.find(
+        (d) => d.receiverId === input.receiverId && d.materialType === material.type && ["OPEN", "PARTIALLY_COVERED"].includes(d.status)
+      );
+      if (matchingDemand && res.output?.booking) {
+        const linkedBookingId = res.output.booking.id;
+        const linkedDataset = {
+          ...res.dataset,
+          bookings: res.dataset.bookings.map((b) => b.id === linkedBookingId ? { ...b, demandId: matchingDemand.id } : b),
+        };
+        return updateDemandCoverage(linkedDataset, matchingDemand.id);
+      }
+      return res.dataset;
     });
   };
 
@@ -161,6 +415,7 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
       bookingId: input.bookingId,
       actor: ACTOR_B,
       at: new Date().toISOString(),
+      documents: input.documents,
     }).dataset);
   };
 
@@ -173,11 +428,14 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
   };
 
   const addMaterialAction: AddMaterialAction = (input) => {
+    const initialStatus = input.verificationStatus || (input.evidence && input.evidence.length > 0 ? "evidence-submitted" : "unverified");
     const newMaterial: MaterialPassport = {
       ...input,
       id: `MP-${Math.max(1000, ...dataset.materials.map((item) => Number(item.id.replace("MP-", "")) || 0)) + 1}`,
       status: "surveyed",
       surveyedAt: new Date().toISOString(),
+      verificationStatus: initialStatus,
+      verificationAudit: input.verificationAudit ?? [],
     };
     setDataset((prev) => {
       const at = new Date().toISOString();
@@ -389,20 +647,24 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
     });
   };
 
-  const rescheduleRequestAction = (bookingId: string, slotId: string) => {
+  const rescheduleRequestAction = (bookingId: string, slotId: string, actorKind: "provider" | "receiver" = "receiver") => {
+    let success = false;
     setDataset((prev) => {
       const booking = prev.bookings.find((item) => item.id === bookingId);
       const target = prev.slots.find((item) => item.id === slotId);
       const material = booking && prev.materials.find((item) => item.id === booking.materialId);
-      const demand = booking?.demandId ? prev.demands.find((item) => item.id === booking.demandId) : undefined;
-      if (!booking || booking.status !== "hold" || !target || !material ||
+      const demand = booking?.demandId
+        ? prev.demands.find((item) => item.id === booking.demandId)
+        : undefined;
+      if (!booking || (booking.status !== "hold" && booking.status !== "confirmed") || booking.loadRef || !target || !material ||
         target.receiverId !== booking.receiverId || target.materialType !== material.type ||
-        demand && !slotMatchesDemandPeriod(target, demand.period)) return prev;
-      const before = availableT(target, prev.bookings);
+        (demand && !slotMatchesDemandPeriod(target, demand.period)) ||
+        (material.availableFrom && target.date < material.availableFrom)) return prev;
+      const before = availableT(target, prev.bookings.filter((item) => item.id !== bookingId));
       const committedMaterialT = prev.bookings.filter((item) => item.id !== bookingId && item.materialId === booking.materialId && item.status !== "cancelled")
         .reduce((total, item) => total + item.tonnesT, 0);
       const materialRemainingT = Math.max(0, material.quantityT - committedMaterialT);
-      const committedDemandT = booking.demandId ? prev.bookings.filter((item) => item.id !== bookingId && item.demandId === booking.demandId && item.status !== "cancelled")
+      const committedDemandT = demand ? prev.bookings.filter((item) => item.id !== bookingId && item.demandId === demand.id && item.status !== "cancelled")
         .reduce((total, item) => total + item.tonnesT, 0) : 0;
       const demandRemainingT = demand ? Math.max(0, demand.requiredT - committedDemandT) : Infinity;
       const at = new Date().toISOString();
@@ -410,21 +672,35 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
         return prev;
       }
       const after = Math.max(0, Math.round((before - booking.tonnesT) * 10) / 10);
+      const isProvider = actorKind === "provider";
       const next: GreenLoopDataset = {
         ...prev,
         bookings: prev.bookings.map((item) => item.id === bookingId
-          ? { ...item, slotId: target.id, status: "confirmed", holdReason: undefined, capacityBeforeT: before, capacityAfterT: after, updatedAt: at }
+          ? {
+              ...item,
+              slotId: target.id,
+              status: "confirmed",
+              holdReason: undefined,
+              capacityBeforeT: before,
+              capacityAfterT: after,
+              receiverAcceptedAt: undefined,
+              updatedAt: at,
+            }
           : item),
         allocations: prev.allocations.map((item) => item.id === booking.allocationId
           ? { ...item, slotId: target.id, status: "confirmed", holdReason: undefined, capacityBeforeT: before, capacityAfterT: after, updatedAt: at }
           : item),
         materials: prev.materials.map((item) => item.id === booking.materialId ? { ...item, status: "reserved" } : item),
-        events: [...prev.events, eventFor(prev, "allocation.rescheduled", ACTOR_RECEIVER,
-          `${booking.tonnesT.toFixed(1)} t request rescheduled to ${target.date}`,
+        events: [...prev.events, eventFor(prev, "allocation.rescheduled", isProvider ? ACTOR_A : ACTOR_RECEIVER,
+          isProvider
+            ? `Provider proposed ${booking.tonnesT.toFixed(1)} t delivery on ${target.date}; awaiting receiver confirmation`
+            : `${booking.tonnesT.toFixed(1)} t request rescheduled to ${target.date}`,
           [booking.materialId, booking.receiverId, booking.allocationId, booking.id, target.id], undefined, at)],
       };
+      success = true;
       return syncDemandCoverage(next);
     });
+    return success;
   };
 
   const updateDeliveryAction = (bookingId: string, stage: "ready" | "picked-up" | "arrived") => {
@@ -444,15 +720,14 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
   };
 
   const receiveLoadAction = (bookingId: string, actualT: number, evidence: Evidence[]) => {
+    let received = false;
     setDataset((prev) => {
       const booking = prev.bookings.find((item) => item.id === bookingId);
       if (!booking || booking.status !== "confirmed" || !booking.loadRef ||
         !prev.events.some((event) => event.kind === "load.dispatched" && event.subjectIds.includes(booking.id)) ||
         prev.verifications.some((item) => item.bookingId === bookingId)) return prev;
+      if (!Array.isArray(evidence) || !evidence.some((item) => item.kind === "weighbridge-ticket" && Boolean(item.ref))) return prev;
       const at = new Date().toISOString();
-      const evidenceList = evidence.some((item) => item.kind === "weighbridge-ticket")
-        ? evidence
-        : [...evidence, { kind: "weighbridge-ticket" as const, label: `Weighbridge receipt ${booking.loadRef}`, ref: booking.loadRef, recordedAt: at }];
       const verification: VerificationRecord = {
         id: nextId("VR", prev.verifications),
         bookingId,
@@ -464,22 +739,26 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
         acceptedT: 0,
         rejectedT: 0,
         status: "pending",
-        evidence: evidenceList,
+        evidence,
       };
       const event = eventFor(prev, "delivery.received", ACTOR_RECEIVER,
         `${booking.loadRef} received — ${verification.actualT.toFixed(1)} t weighed; verification pending`,
         [booking.materialId, booking.receiverId, booking.id, verification.id], undefined, at);
+      received = true;
       return { ...prev, verifications: [...prev.verifications, verification], events: [...prev.events, event] };
     });
+    return received;
   };
 
   const verifyLoadAction = (verificationId: string, acceptedT: number, rejectedT: number, rejectReason?: string) => {
+    let verified = false;
     setDataset((prev) => {
       const record = prev.verifications.find((item) => item.id === verificationId);
       if (!record || record.status !== "pending") return prev;
+      if (!Array.isArray(record.evidence) || !record.evidence.some((item) => item.kind === "weighbridge-ticket" && Boolean(item.ref))) return prev;
       const at = new Date().toISOString();
-      const accepted = Math.max(0, Math.min(record.actualT, acceptedT));
-      const rejected = Math.max(0, Math.min(record.actualT - accepted, rejectedT));
+      const accepted = Math.round(Math.max(0, Math.min(record.actualT, acceptedT)) * 10) / 10;
+      const rejected = Math.round(Math.max(0, Math.min(record.actualT - accepted, rejectedT)) * 10) / 10;
       const status = rejected > 0 && accepted === 0 ? "rejected" : "verified";
       const booking = prev.bookings.find((item) => item.id === record.bookingId);
       const updated: VerificationRecord = {
@@ -502,8 +781,10 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
         materials: prev.materials.map((item) => item.id === record.materialId ? { ...item, status: "verified" } : item),
         events: [...prev.events, event],
       };
+      verified = true;
       return booking?.demandId ? updateDemandCoverage(next, booking.demandId) : next;
     });
+    return verified;
   };
 
   const addOfferAction = (input: Omit<MaterialOffer, "id" | "status" | "createdAt">) => {
@@ -538,6 +819,7 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
   };
 
   const acceptOfferAction = (offerId: string, receivingSlotId?: string) => {
+    let accepted = false;
     setDataset((prev) => {
       const offers = prev.offers ?? [];
       const offer = offers.find((item) => item.id === offerId);
@@ -546,20 +828,34 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
       const demand = prev.demands.find((item) => item.id === offer.demandId);
       const material = prev.materials.find((item) => item.id === offer.passportId);
       if (!demand || !material) return prev;
-      const eligibleSlots = prev.slots
-        .filter((item) => item.receiverId === demand.receiverId && item.materialType === material.type &&
-          item.date >= new Date().toISOString().slice(0, 10) && slotMatchesDemandPeriod(item, demand.period) &&
+
+      const requested = offer.offeredQuantityT;
+      const committedMaterialT = prev.bookings.filter((booking) => booking.materialId === material.id && booking.status !== "cancelled")
+        .reduce((total, booking) => total + booking.tonnesT, 0);
+      const committedDemandT = prev.bookings.filter((booking) => booking.demandId === demand.id && booking.status !== "cancelled")
+        .reduce((total, booking) => total + booking.tonnesT, 0);
+      const materialAvailableT = Math.max(0, material.quantityT - committedMaterialT);
+      const demandRemainingT = Math.max(0, demand.requiredT - committedDemandT);
+      if (requested > materialAvailableT || requested > demandRemainingT) return prev;
+
+      const receiverSlots = prev.slots.filter((item) => item.receiverId === demand.receiverId && item.materialType === material.type);
+      const eligibleSlots = receiverSlots
+        .filter((item) => item.date >= new Date().toISOString().slice(0, 10) && slotMatchesDemandPeriod(item, demand.period) &&
           (!material.availableFrom || item.date >= material.availableFrom) && (!receivingSlotId || item.id === receivingSlotId))
         .sort((a, b) => a.date.localeCompare(b.date));
 
       const at = new Date().toISOString();
-      const requested = offer.offeredQuantityT;
-      const slot = eligibleSlots[0];
-      const agreedPricePerT = offer.counters?.at(-1)?.pricePerT ?? offer.pricePerT;
-      if (!slot) {
+      const agreedPricePerT = offer.agreedPricePerT ?? offer.counters?.at(-1)?.pricePerT ?? offer.pricePerT;
+
+      if (!receivingSlotId && receiverSlots.length === 0) {
         const event = eventFor(prev, "offer.accepted", ACTOR_RECEIVER, `Provider offer accepted — ${requested.toFixed(1)} t ${material.type}; receiving slot not assigned`, [offer.id, demand.id, material.id], undefined, at);
+        accepted = true;
         return { ...prev, offers: offers.map((item) => item.id === offerId ? { ...item, status: "accepted", ...(agreedPricePerT !== undefined ? { agreedPricePerT } : {}) } : item), events: [...prev.events, event] };
       }
+
+      const slot = eligibleSlots.find((item) => availableT(item, prev.bookings) >= requested);
+      if (!slot) return prev;
+
       const capacityResult = requestCapacity(prev, {
         materialId: material.id,
         receiverId: demand.receiverId,
@@ -568,8 +864,11 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
         actor: ACTOR_RECEIVER,
         at,
       });
+      if (capacityResult.output.outcome !== "confirmed") return prev;
+
+      accepted = true;
       const createdBooking = capacityResult.output.booking;
-      const acceptedBooking: Booking = { ...createdBooking, offerId: offer.id, demandId: demand.id, ...(capacityResult.output.outcome === "confirmed" ? { receiverAcceptedAt: at } : {}), ...(agreedPricePerT !== undefined ? { agreedPricePerT } : {}) };
+      const acceptedBooking: Booking = { ...createdBooking, offerId: offer.id, demandId: demand.id, receiverAcceptedAt: at, ...(agreedPricePerT !== undefined ? { agreedPricePerT } : {}) };
       const attachedDataset: GreenLoopDataset = {
         ...capacityResult.dataset,
         bookings: capacityResult.dataset.bookings.map((item) => item.id === createdBooking.id ? acceptedBooking : item),
@@ -580,13 +879,13 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
             : event),
       };
       const event = eventFor(attachedDataset, "offer.accepted", ACTOR_RECEIVER,
-        `Provider offer accepted — ${requested.toFixed(1)} t ${material.type}; capacity ${capacityResult.output.outcome}`,
+        `Provider offer accepted — ${requested.toFixed(1)} t ${material.type}; capacity confirmed`,
         [offer.id, demand.id, material.id, acceptedBooking.id, slot.id], undefined, at);
       let next = { ...attachedDataset, events: [...attachedDataset.events, event] };
       next = updateDemandCoverage(next, demand.id);
       return next;
     });
-    return true;
+    return accepted;
   };
 
   const counterOfferAction = (offerId: string, actor: "provider" | "receiver", pricePerT: number) => {
@@ -648,5 +947,5 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
     });
   };
 
-  return { getDataset: () => dataset, updateMaterialAction, deleteMaterialAction, updateDemandAction, deleteDemandAction, updateDeliveryAction, requestCapacityAction, cancelBookingAction, dispatchAction, verifyAction, addMaterialAction, addDemandAction, saveDemandDraftAction, deleteDemandDraftAction, addProjectAction, updateCapacityAction, addSupportRequestAction, addCapacityAction, acceptRequestAction, rejectRequestAction, rescheduleRequestAction, receiveLoadAction, verifyLoadAction, addOfferAction, saveOfferDraftAction, deleteOfferDraftAction, acceptOfferAction, declineOfferAction, counterOfferAction, cancelDemandAction, withdrawOfferAction, archiveBookingAction };
+  return { getDataset: () => dataset, updateMaterialAction, deleteMaterialAction, setMaterialListingStatusAction, bulkImportMaterialsAction, updateDemandAction, deleteDemandAction, updateDeliveryAction, requestCapacityAction, cancelBookingAction, dispatchAction, verifyAction, addMaterialAction, addDemandAction, saveDemandDraftAction, deleteDemandDraftAction, addProjectAction, updateCapacityAction, addSupportRequestAction, addCapacityAction, acceptRequestAction, rejectRequestAction, rescheduleRequestAction, receiveLoadAction, verifyLoadAction, addOfferAction, saveOfferDraftAction, deleteOfferDraftAction, acceptOfferAction, declineOfferAction, counterOfferAction, cancelDemandAction, withdrawOfferAction, archiveBookingAction, addMaterialEvidenceAction, removeMaterialEvidenceAction, submitPassportForReviewAction, reviewPassportAction, updateMaterialPassportDetailsAction };
 }

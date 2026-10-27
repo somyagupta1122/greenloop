@@ -64,8 +64,9 @@ test('dispatch is independent of payment and late payment still settles verified
       assert.ok(dispatched.bookings.find(item => item.id === booking.id).loadRef, status);
       assert.equal(dispatched.payments.find(item => item.bookingId === booking.id)?.paymentStatus, status === 'none' ? undefined : status);
       await provider('/actions', 'POST', dispatch, 409);
-      await action(provider, 'updateDeliveryAction', booking.id, 'arrived');
-      await action(receiver, 'receiveLoadAction', booking.id, 2, []);
+      const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRZkAAAAASUVORK5CYII=';
+      const ticket = await receiver('/uploads', 'POST', { name: 'ticket.png', data: png }, 201);
+      await action(receiver, 'receiveLoadAction', booking.id, 2, [{ kind: 'weighbridge-ticket', label: 'Ticket', ref: ticket.ref }]);
       const verification = (await receiver('/dataset')).dataset.verifications.find(item => item.bookingId === booking.id);
       await action(receiver, 'verifyLoadAction', verification.id, 1.5, 0.5, 'Rejected portion');
       if (status === 'none' || status === 'failed') {

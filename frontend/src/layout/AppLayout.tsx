@@ -5,6 +5,7 @@ import { Outlet, useLocation } from "react-router";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import Backdrop from "./Backdrop";
+import FloatingAssistant from "./FloatingAssistant";
 
 const LayoutContent: React.FC = () => {
   const { isExpanded, isHovered, isMobileOpen } = useSidebar();
@@ -14,8 +15,9 @@ const LayoutContent: React.FC = () => {
   const isActiveDemand = pathname === "/app/market-demand";
   const isReceiverDemand = pathname === "/app/receiver/demand";
   const isProviderDirectory = pathname === "/app/receiver/providers";
-  const isMyOrders = pathname === "/app/bookings-deliveries";
+  const isMyOrders = pathname === "/app/bookings-deliveries" || pathname.startsWith("/app/orders");
   const isReceiverVerification = pathname === "/app/receiver/verification";
+  const isAssistant = pathname.includes("/assistant");
 
   return (
     <div className="relative min-h-screen bg-[#f6f5f0] text-[#26342b] transition-colors duration-300 dark:bg-[#101913] dark:text-[#f2f3ef] xl:flex">
@@ -30,7 +32,7 @@ const LayoutContent: React.FC = () => {
           isMobileOpen ? "ms-0" : "",
         )}
       >
-        <AppHeader overlay={isWorkspaceHome || isInventory || isActiveDemand || isReceiverDemand || isProviderDirectory || isMyOrders || isReceiverVerification} lightOverlay={isMyOrders} />
+        <AppHeader overlay={isWorkspaceHome || isActiveDemand || isReceiverDemand || isProviderDirectory || isMyOrders} lightOverlay={isMyOrders} />
         <main
           className={cn(
             "greenloop-workspace mx-auto w-full",
@@ -42,7 +44,7 @@ const LayoutContent: React.FC = () => {
                 ? "max-w-none p-0"
               : isReceiverDemand
                 ? "max-w-none p-0"
-              : isProviderDirectory || isMyOrders || isReceiverVerification
+              : isProviderDirectory || isMyOrders || isReceiverVerification || isAssistant
                 ? "max-w-none p-0"
               : "max-w-app p-4 sm:p-card xl:p-section",
           )}
@@ -51,6 +53,7 @@ const LayoutContent: React.FC = () => {
         </main>
       </div>
       </div>
+      <FloatingAssistant />
     </div>
   );
 };

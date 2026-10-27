@@ -41,19 +41,61 @@ export default function AwaitingScheduleCard({ offer, receiverWorkspace }: { off
         <p className="mt-1 text-sm font-semibold text-loop-700 dark:text-loop-300">{t("acceptedOrders.awaitingSchedule")}</p>
         <p className="mt-1 text-sm text-steel-600 dark:text-steel-400">{t(receiverWorkspace ? "acceptedOrders.receiverHint" : "acceptedOrders.providerHint")}</p>
         <p className="mt-2 text-xs text-steel-500 dark:text-steel-400">{offer.id} · {offer.passportId}{price !== undefined ? ` · ${formatINRPerT(price)}` : ""}</p>
-        {receiverWorkspace && <div className="mt-3 flex flex-wrap items-end gap-2">
-          {slots.length > 0 && <>
-            <label className="min-w-0 flex-1 text-xs font-medium text-steel-700 dark:text-steel-300" htmlFor={`slot-${offer.id}`}>
-              {t("acceptedOrders.chooseSlot")}
-              <select id={`slot-${offer.id}`} value={slotId} disabled={saving} onChange={event => setSlotId(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-steel-200 bg-white px-3 text-sm text-ink-900 dark:border-steel-700 dark:bg-ink-900 dark:text-white">
-                <option value="">{t("acceptedOrders.chooseSlot")}</option>
-                {slots.map(slot => <option key={slot.id} value={slot.id}>{formatDate(slot.date)} · {availableT(slot, dataset.bookings)} t</option>)}
-              </select>
+        {receiverWorkspace ? (
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="min-w-0 flex-1 text-xs font-medium text-steel-700 dark:text-steel-300" htmlFor={`date-input-${offer.id}`}>
+              Proposed Delivery Date
+              <input
+                id={`date-input-${offer.id}`}
+                type="date"
+                min={new Date().toISOString().slice(0, 10)}
+                value={slotId}
+                disabled={saving}
+                onChange={event => setSlotId(event.target.value)}
+                className="mt-1 block h-10 w-full rounded-lg border border-steel-200 bg-white px-3 text-sm text-ink-900 shadow-2xs focus:border-loop-500 focus:ring-loop-500 dark:border-steel-700 dark:bg-ink-900 dark:text-white"
+              />
             </label>
-            <Button size="sm" disabled={!slotId || saving} onClick={() => void schedule()}>{t(saving ? "recordCrud.saving" : "acceptedOrders.schedule")}</Button>
-          </>}
-          <Link to={`/app/receiver/demand?demand=${encodeURIComponent(offer.demandId)}`} className="inline-flex min-h-10 items-center rounded-lg px-3 text-sm font-semibold text-loop-700 hover:bg-loop-50 dark:text-loop-300 dark:hover:bg-loop-900/20">{t("acceptedOrders.receivingPlan")}</Link>
-        </div>}
+
+            {slots.length > 0 && (
+              <label className="min-w-0 flex-1 text-xs font-medium text-steel-700 dark:text-steel-300" htmlFor={`slot-select-${offer.id}`}>
+                Or existing slot:
+                <select
+                  id={`slot-select-${offer.id}`}
+                  value={slotId}
+                  disabled={saving}
+                  onChange={event => setSlotId(event.target.value)}
+                  className="mt-1 block h-10 w-full rounded-lg border border-steel-200 bg-white px-3 text-sm text-ink-900 dark:border-steel-700 dark:bg-ink-900 dark:text-white"
+                >
+                  <option value="">Choose slot</option>
+                  {slots.map(slot => (
+                    <option key={slot.id} value={slot.date}>
+                      {formatDate(slot.date)} · {availableT(slot, dataset.bookings)} t
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <Button size="sm" disabled={!slotId || saving} onClick={() => void schedule()}>
+              {t(saving ? "recordCrud.saving" : "Confirm Delivery Date")}
+            </Button>
+            <Link
+              to={`/app/negotiations/${encodeURIComponent(offer.id)}`}
+              className="inline-flex min-h-10 items-center rounded-lg border border-steel-200 bg-white px-3 text-sm font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:bg-ink-900 dark:text-steel-200 dark:hover:bg-steel-800"
+            >
+              Discuss Delivery
+            </Link>
+          </div>
+        ) : (
+          <div className="mt-3 flex items-center gap-3">
+            <Link
+              to={`/app/negotiations/${encodeURIComponent(offer.id)}`}
+              className="inline-flex min-h-9 items-center rounded-lg border border-steel-200 bg-white px-3.5 text-sm font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:bg-ink-900 dark:text-steel-200 dark:hover:bg-steel-800"
+            >
+              Discuss Delivery
+            </Link>
+          </div>
+        )}
         {error && <p role="alert" className="mt-2 text-sm text-error-600 dark:text-error-400">{t("acceptedOrders.failed")}</p>}
       </div>
     </article>

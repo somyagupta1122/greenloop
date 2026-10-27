@@ -10,9 +10,9 @@ import StatusBadge from "@/components/greenloop/StatusBadge";
 import Badge from "@/components/ui/badge/Badge";
 import { ambientMedia, materialMediaFor, projectMediaFor } from "@/config/appMedia";
 import { useAuth } from "@/context/AuthContext.helpers";
-import { slotLedger } from "@shared/domain/capacity";
+import { slotLedger, computeMaterialLedger } from "@shared/domain/capacity";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
-import { formatDate, materialTypeLabel } from "@/utils";
+import { formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import Bookings from "../Bookings";
@@ -47,24 +47,100 @@ function useProviderDashboardData() {
     const upcomingBookings = dataset.bookings.filter((b) => b.status !== "cancelled").slice(0, 6);
     const readyToSend = dataset.bookings.filter((booking) => booking.status === "confirmed" && booking.receiverAcceptedAt && !booking.loadRef);
     const unassignedMaterials = dataset.materials.filter((material) => material.status !== "verified" && material.status !== "dispatched" && !dataset.allocations.some((allocation) => allocation.materialId === material.id && allocation.status !== "cancelled"));
+
+    // 🔴 Lane 1: Dispatch Today (Confirmed loads ready for staging / dispatch)
+    const dispatchTasks = readyToSend.map((booking) => {
+      const mat = dataset.materials.find((m) => m.id === booking.materialId);
+      const receiver = dataset.receivers.find((r) => r.id === booking.receiverId);
+      return {
+        id: booking.id,
+        title: `${booking.tonnesT.toFixed(1)} t ${mat?.type ? materialTypeLabel(mat.type) : "Material"} Confirmed`,
+        subtitle: `Destination: ${receiver?.name || "Intake Facility"} · Booking ${booking.id}`,
+        action: "Stage & Dispatch",
+        to: `/app/orders/${booking.id}`,
+      };
+    });
+
+    // 🟡 Lane 2: Pending Commercial Proposals (Counter-offers, buyer requests & holds)
+    const proposalsTasks: Array<{ id: string; title: string; subtitle: string; action: string; to: string }> = [];
+
+    (dataset.negotiations || []).forEach((neg) => {
+      const awaiting = neg.proposals.find((p) => p.status === "awaiting_provider_approval");
+      if (awaiting) {
+        proposalsTasks.push({
+          id: `prop-${awaiting.id}`,
+          title: `Terms Counter-Offer: ${awaiting.quantityT} t @ ${formatINRPerT(awaiting.pricePerT)}`,
+          subtitle: `Slot: ${awaiting.slotId} · Version ${awaiting.version}`,
+          action: "Review Terms",
+          to: `/app/negotiation/${neg.offerId}`,
+        });
+      }
+    });
+
+    dataset.demands
+      .filter((d) => (d.status === "OPEN" || d.status === "PARTIALLY_COVERED") && (d.targetProviderId || d.targetMaterialId))
+      .slice(0, 3)
+      .forEach((d) => {
+        proposalsTasks.push({
+          id: `demand-${d.id}`,
+          title: `Direct Buyer Request: ${d.requiredT} t ${materialTypeLabel(d.materialType)}`,
+          subtitle: `Location: ${d.location} · Budget: ${d.budgetPerT ? formatINRPerT(d.budgetPerT) : "Negotiable"}`,
+          action: "Respond to Demand",
+          to: `/app/market-demand?view=demands&selected=${d.id}`,
+        });
+      });
+
+    holdBookings.slice(0, 3).forEach((b) => {
+      if (!proposalsTasks.some((p) => p.id.includes(b.id))) {
+        const mat = dataset.materials.find((m) => m.id === b.materialId);
+        proposalsTasks.push({
+          id: `hold-${b.id}`,
+          title: `${b.tonnesT.toFixed(1)} t ${mat?.type ? materialTypeLabel(mat.type) : "Material"} on Hold`,
+          subtitle: `Awaiting receiver availability confirmation`,
+          action: "Review Booking",
+          to: `/app/orders/${b.id}`,
+        });
+      }
+    });
+
+    // 🔵 Lane 3: Gate Verification Reviews (Weighbridge intake reconciliations)
+    const gateTasks: Array<{ id: string; title: string; subtitle: string; action: string; to: string }> = [];
+    dataset.verifications
+      .filter((v) => v.status === "pending" || v.rejectedT > 0)
+      .slice(0, 4)
+      .forEach((v) => {
+        const mat = dataset.materials.find((m) => m.id === v.materialId);
+        gateTasks.push({
+          id: `gate-${v.id}`,
+          title: `Weighbridge Intake: ${v.actualT.toFixed(1)} t ${mat?.type ? materialTypeLabel(mat.type) : "Cargo"}`,
+          subtitle: v.rejectedT > 0
+            ? `⚠️ Variance: ${v.rejectedT.toFixed(1)} t rejected (${v.rejectReason || "Quality variance"})`
+            : `Gross Weighed: ${v.actualT.toFixed(1)} t · Ticket Ref: ${v.loadRef}`,
+          action: "Review Intake",
+          to: `/app/orders/${v.bookingId}`,
+        });
+      });
+
     const attentionTasks: Array<{ id: string; title: string; action: string; to: string; materialId?: string }> = [
-      ...unassignedMaterials.map((material) => ({ id: material.id, title: `${material.quantityT.toFixed(1)} t ${materialTypeLabel(material.type)} needs a receiver`, action: "Find receiver", to: "/app/market-demand?view=receivers", materialId: material.id })),
+      ...unassignedMaterials.map((material) => ({ id: material.id, title: `${material.quantityT.toFixed(1)} t ${materialTypeLabel(material.type)} needs a receiver`, action: "Find receiver", to: `/app/market-demand?view=receivers&materialId=${encodeURIComponent(material.id)}&type=${encodeURIComponent(material.type)}`, materialId: material.id })),
       ...readyToSend.map((booking) => ({ id: booking.id, title: `${booking.tonnesT.toFixed(1)} t booking is ready to dispatch`, action: "Send load", to: "/app/deliveries" })),
       ...holdBookings.map((booking) => ({ id: booking.id, title: `${booking.tonnesT.toFixed(1)} t request is waiting on capacity`, action: "Review booking", to: "/app/bookings" })),
     ];
-    return { dataset, holdBookings, upcomingBookings, attentionTasks };
+    return { dataset, holdBookings, upcomingBookings, dispatchTasks, proposalsTasks, gateTasks, attentionTasks };
   }, [dataset]);
 }
 
-function DashboardHero({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
+function DashboardHero({ eyebrow, title, description: _description }: { eyebrow: string; title: string; description?: string }) {
   return (
-    <header className="relative mb-5 min-h-40 overflow-hidden border border-[#e5e1d8] bg-[#17291e] dark:border-steel-800 sm:min-h-44 rounded-surface">
+    <header className="relative mb-5 min-h-40 overflow-hidden border border-[#1e3828] bg-[#0d1c14] dark:border-steel-800 sm:min-h-44 rounded-2xl shadow-sm">
       <img src={ambientMedia.surveyHero.src} alt={ambientMedia.surveyHero.alt} className="absolute inset-0 size-full object-cover" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#17291e]/95 via-[#17291e]/75 to-[#17291e]/20" aria-hidden="true" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#0d1c14]/95 via-[#0d1c14]/80 to-[#0d1c14]/30" aria-hidden="true" />
       <div className="relative flex min-h-40 max-w-3xl flex-col justify-end px-5 py-5 text-white sm:min-h-44 sm:px-7 sm:py-6">
-        <p className="eyebrow-label text-loop-300">{eyebrow}</p>
-        <h1 className="mt-1 font-archivo font-bold tracking-tight gl-page-title">{title}</h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-white/85">{description}</p>
+        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#00e599]">
+          <span className="size-1.5 rounded-full bg-[#00e599]" aria-hidden="true" />
+          {eyebrow}
+        </p>
+        <h1 className="mt-1.5 font-archivo font-bold tracking-tight text-2xl sm:text-3xl lg:text-4xl">{title}</h1>
       </div>
     </header>
   );
@@ -72,31 +148,31 @@ function DashboardHero({ eyebrow, title, description }: { eyebrow: string; title
 
 function NeedsAttention<T extends { id: string; title: string; action: string; to: string; materialId?: string }>({ tasks, dataset }: { tasks: T[]; dataset: ProviderProps["dataset"] }) {
   return (
-    <section className="mb-4 border border-amber-200 bg-amber-50/80 p-3 dark:border-amber-900/50 dark:bg-amber-900/10 sm:p-4 rounded-surface">
-      <div className="mb-2 flex items-center gap-2">
-        <span className="flex size-6 items-center justify-center border border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300" aria-hidden="true">
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3 21 19H3L12 3Z" /><path d="M12 9v4M12 16.5h.01" /></svg>
+    <section className="mb-5 rounded-2xl border border-amber-500/30 bg-amber-50/70 p-4 dark:border-amber-500/20 dark:bg-amber-950/20 shadow-xs">
+      <div className="mb-3 flex items-center gap-2.5">
+        <span className="flex size-7 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/15 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-400" aria-hidden="true">
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3 21 19H3L12 3Z" /><path d="M12 9v4M12 16.5h.01" /></svg>
         </span>
-        <h2 className="font-archivo text-sm font-bold uppercase tracking-wide text-amber-950 dark:text-amber-200">Needs Attention</h2>
-        {tasks.length > 0 && <span className="ledger-numeral text-xs font-semibold text-amber-800 dark:text-amber-300">{tasks.length}</span>}
+        <h2 className="font-archivo text-sm font-bold uppercase tracking-wider text-amber-950 dark:text-amber-200">Needs Attention</h2>
+        {tasks.length > 0 && <span className="font-mono text-xs font-bold text-amber-800 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 rounded-full border border-amber-300/40">{tasks.length}</span>}
       </div>
       {tasks.length ? (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {tasks.map((task) => {
             const material = task.materialId ? dataset.materials.find((item) => item.id === task.materialId) : undefined;
             const media = material ? materialMedia(material)[0] : undefined;
             return (
-              <li key={task.id} className="flex min-w-0 items-center gap-3 border border-amber-200 bg-white p-2.5 dark:border-amber-900/50 dark:bg-white/[0.03] rounded-surface">
+              <li key={task.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-amber-500/20 bg-white p-3 shadow-2xs dark:border-amber-500/20 dark:bg-[#121c16]/80">
                 {media ? (
-                  <img src={media.src} alt={media.caption} className="size-12 shrink-0 border border-steel-200 object-cover dark:border-steel-800" />
+                  <img src={media.src} alt={media.caption} className="size-12 shrink-0 rounded-lg border border-steel-200 object-cover dark:border-steel-800" />
                 ) : (
-                  <span className="flex size-12 shrink-0 items-center justify-center border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-300" aria-hidden="true">
+                  <span className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-300" aria-hidden="true">
                     <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 7h11v11H3zM14 11h4l3 3v4h-7z" /><circle cx="7.5" cy="18" r="1.5" /><circle cx="17.5" cy="18" r="1.5" /></svg>
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold leading-snug text-ink-900 dark:text-white">{task.title}</p>
-                  <Link to={task.to} state={task.materialId ? { materialId: task.materialId } : {}} className="mt-1.5 inline-flex min-h-7 items-center bg-ink-900 px-2.5 text-xs font-bold uppercase tracking-wide text-white transition-colors hover:bg-loop-700 dark:bg-white dark:text-ink-900">
+                  <Link to={task.to} state={task.materialId ? { materialId: task.materialId } : {}} className="mt-2 inline-flex min-h-7 items-center rounded-lg bg-[#1a3827] px-3 text-xs font-bold uppercase tracking-wider text-white shadow-2xs transition-colors hover:bg-[#254f38] dark:bg-[#1f422e] dark:hover:bg-[#28573d]">
                     {task.action} <span className="ml-1" aria-hidden="true">→</span>
                   </Link>
                 </div>
@@ -105,8 +181,285 @@ function NeedsAttention<T extends { id: string; title: string; action: string; t
           })}
         </ul>
       ) : (
-        <p className="border border-amber-200/80 bg-white/70 px-3 py-2 text-sm font-medium text-steel-700 dark:border-amber-900/50 dark:bg-white/[0.02] dark:text-amber-200/80 rounded-surface">All operations are running smoothly. Nothing needs immediate action.</p>
+        <p className="rounded-xl border border-amber-500/20 bg-white/70 px-4 py-3 text-xs font-medium text-steel-700 dark:border-amber-500/20 dark:bg-white/[0.02] dark:text-amber-200/90">All operations are running smoothly. Nothing needs immediate action.</p>
       )}
+    </section>
+  );
+}
+
+function ProviderActionToolbar() {
+  return (
+    <div className="mb-5 flex flex-wrap items-center gap-3">
+      <Link
+        to="/app/materials/new"
+        className="inline-flex items-center gap-2 rounded-xl bg-[#1a3827] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-sm transition hover:bg-[#254f38] border border-emerald-500/30 dark:bg-[#1f422e] dark:hover:bg-[#28573d]"
+      >
+        <span className="text-base leading-none text-[#00e599]">+</span>
+        Intake New Asset
+      </Link>
+      <Link
+        to="/app/market-demand"
+        className="inline-flex items-center gap-2 rounded-xl border border-steel-300 bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-steel-700 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#132218] dark:text-white dark:hover:bg-[#182b1f]"
+      >
+        <span className="text-sm">🔍</span>
+        Browse Buyer Demands
+      </Link>
+      <Link
+        to="/app/deliveries"
+        className="inline-flex items-center gap-2 rounded-xl border border-steel-300 bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-steel-700 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#132218] dark:text-white dark:hover:bg-[#182b1f]"
+      >
+        <span className="text-sm">🚚</span>
+        Deliveries &amp; Staging Hub
+      </Link>
+    </div>
+  );
+}
+
+function ProviderInventoryCommercialLedger({ dataset }: { dataset: ProviderProps["dataset"] }) {
+  const { totalAssetVolumeT, committedVolumeT, committedPercent, unreservedSurplusT, surplusEstimatedValueINR } = useMemo(() => {
+    let totalAssetVolumeT = 0;
+    let committedVolumeT = 0;
+    let unreservedSurplusT = 0;
+    let surplusEstimatedValueINR = 0;
+
+    dataset.materials.forEach((m) => {
+      if (m.listingStatus === "archived") return;
+      const ledger = computeMaterialLedger(m, dataset.bookings, 0, dataset.verifications);
+      totalAssetVolumeT += ledger.totalT;
+      committedVolumeT += (ledger.committedT + ledger.reservedT);
+      unreservedSurplusT += ledger.availableT;
+      surplusEstimatedValueINR += (ledger.availableT * (m.pricePerT ?? 0));
+    });
+
+    const committedPercent = totalAssetVolumeT > 0 ? Math.round((committedVolumeT / totalAssetVolumeT) * 100) : 0;
+
+    return {
+      totalAssetVolumeT: Math.round(totalAssetVolumeT * 10) / 10,
+      committedVolumeT: Math.round(committedVolumeT * 10) / 10,
+      committedPercent,
+      unreservedSurplusT: Math.round(unreservedSurplusT * 10) / 10,
+      surplusEstimatedValueINR,
+    };
+  }, [dataset.materials, dataset.bookings, dataset.verifications]);
+
+  return (
+    <section className="mb-5 overflow-hidden rounded-2xl border border-steel-200 bg-white shadow-xs dark:border-steel-800 dark:bg-[#121f16]" aria-label="Commercial Inventory Ledger">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-steel-100 bg-[#f8faf8] px-4 py-3 dark:border-steel-800 dark:bg-[#15251b] sm:px-5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-6 items-center justify-center rounded-md bg-[#00e599]/20 text-[#00e599] font-mono text-xs font-bold">
+            ₹
+          </span>
+          <div>
+            <h2 className="font-archivo text-xs font-bold uppercase tracking-wider text-ink-900 dark:text-white">
+              Live Inventory Commercial Ledger
+            </h2>
+            <p className="text-[11px] text-steel-500 dark:text-steel-400">
+              Chain-of-custody asset volume, allocation commitments, and active market surplus
+            </p>
+          </div>
+        </div>
+        <Link
+          to="/app/materials"
+          className="text-xs font-bold text-loop-700 underline hover:text-loop-800 dark:text-[#B7F34A]"
+        >
+          View Full Materials Ledger →
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 divide-y divide-steel-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-steel-800">
+        <div className="p-4 sm:p-5">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-steel-500 dark:text-steel-400">
+            Total Surveyed Volume
+          </span>
+          <p className="mt-1 font-archivo text-2xl font-bold tracking-tight text-ink-900 dark:text-white sm:text-3xl">
+            {totalAssetVolumeT.toLocaleString("en-IN")} <span className="text-base font-normal text-steel-400">t</span>
+          </p>
+          <p className="mt-1 text-xs text-steel-500 dark:text-steel-400">
+            Across {dataset.materials.length} active digital passports
+          </p>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-steel-500 dark:text-steel-400">
+              Committed in Orders
+            </span>
+            <span className="rounded-full bg-blue-100 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-800 dark:bg-blue-900/50 dark:text-blue-300">
+              {committedPercent}% locked
+            </span>
+          </div>
+          <p className="mt-1 font-archivo text-2xl font-bold tracking-tight text-blue-600 dark:text-blue-400 sm:text-3xl">
+            {committedVolumeT.toLocaleString("en-IN")} <span className="text-base font-normal text-steel-400">t</span>
+          </p>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-steel-100 dark:bg-steel-800">
+            <div
+              className="h-full rounded-full bg-blue-500"
+              style={{ width: `${Math.min(100, committedPercent)}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-steel-500 dark:text-steel-400">
+              Active Unreserved Surplus
+            </span>
+            <span className="rounded-full bg-loop-100 px-2 py-0.5 font-mono text-[10px] font-bold text-loop-800 dark:bg-loop-900/50 dark:text-[#B7F34A]">
+              Available
+            </span>
+          </div>
+          <p className="mt-1 font-archivo text-2xl font-bold tracking-tight text-loop-700 dark:text-[#B7F34A] sm:text-3xl">
+            {unreservedSurplusT.toLocaleString("en-IN")} <span className="text-base font-normal text-steel-400">t</span>
+          </p>
+          <p className="mt-1 text-xs font-medium text-steel-600 dark:text-steel-300">
+            Est. Market Value: <strong className="text-ink-900 dark:text-white">{formatINR(surplusEstimatedValueINR)}</strong>
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function OperationalPriorityQueue({
+  dispatchTasks,
+  proposalsTasks,
+  gateTasks,
+}: {
+  dispatchTasks: Array<{ id: string; title: string; subtitle: string; action: string; to: string }>;
+  proposalsTasks: Array<{ id: string; title: string; subtitle: string; action: string; to: string }>;
+  gateTasks: Array<{ id: string; title: string; subtitle: string; action: string; to: string }>;
+}) {
+  const totalCount = dispatchTasks.length + proposalsTasks.length + gateTasks.length;
+
+  return (
+    <section className="mb-6 rounded-2xl border border-steel-200 bg-white p-4 shadow-xs dark:border-steel-800 dark:bg-[#121f16] sm:p-5" aria-label="Operational Priority Attention Queue">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-7 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/15 text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-400" aria-hidden="true">
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3 21 19H3L12 3Z" /><path d="M12 9v4M12 16.5h.01" /></svg>
+          </span>
+          <div>
+            <h2 className="font-archivo text-sm font-bold uppercase tracking-wider text-ink-900 dark:text-white">
+              Operational Priority Attention Queue
+            </h2>
+            <p className="text-xs text-steel-500 dark:text-steel-400">
+              Immediate triage for loads, commercial proposals, and gate verifications
+            </p>
+          </div>
+        </div>
+        {totalCount > 0 && (
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-300/40">
+            {totalCount} Action{totalCount === 1 ? "" : "s"} Required
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Lane 1: Dispatch Today */}
+        <div className="flex flex-col rounded-xl border border-rose-200/80 bg-rose-50/40 p-3.5 dark:border-rose-900/40 dark:bg-rose-950/20">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="size-2 rounded-full bg-rose-500 animate-pulse" />
+              <h3 className="font-archivo text-xs font-bold uppercase tracking-wider text-rose-950 dark:text-rose-200">
+                Dispatch Today
+              </h3>
+            </div>
+            <span className="font-mono text-xs font-bold text-rose-700 dark:text-rose-300">
+              {dispatchTasks.length}
+            </span>
+          </div>
+          {dispatchTasks.length > 0 ? (
+            <ul className="space-y-2.5">
+              {dispatchTasks.map((t) => (
+                <li key={t.id} className="rounded-lg border border-rose-200 bg-white p-3 shadow-2xs dark:border-rose-900/40 dark:bg-[#16211a]">
+                  <p className="text-xs font-semibold text-ink-900 dark:text-white">{t.title}</p>
+                  <p className="mt-0.5 text-[11px] text-steel-500 dark:text-steel-400">{t.subtitle}</p>
+                  <Link
+                    to={t.to}
+                    className="mt-2.5 inline-flex min-h-7 items-center rounded-md bg-rose-600 px-3 text-[11px] font-bold uppercase tracking-wider text-white shadow-2xs transition-colors hover:bg-rose-700"
+                  >
+                    {t.action} →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="my-auto text-center py-6 text-xs text-steel-500 dark:text-steel-400">
+              ✓ No shipments pending dispatch
+            </p>
+          )}
+        </div>
+
+        {/* Lane 2: Pending Commercial Proposals */}
+        <div className="flex flex-col rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5 dark:border-amber-900/40 dark:bg-amber-950/20">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="size-2 rounded-full bg-amber-500" />
+              <h3 className="font-archivo text-xs font-bold uppercase tracking-wider text-amber-950 dark:text-amber-200">
+                Commercial Proposals
+              </h3>
+            </div>
+            <span className="font-mono text-xs font-bold text-amber-700 dark:text-amber-300">
+              {proposalsTasks.length}
+            </span>
+          </div>
+          {proposalsTasks.length > 0 ? (
+            <ul className="space-y-2.5">
+              {proposalsTasks.map((t) => (
+                <li key={t.id} className="rounded-lg border border-amber-200 bg-white p-3 shadow-2xs dark:border-amber-900/40 dark:bg-[#16211a]">
+                  <p className="text-xs font-semibold text-ink-900 dark:text-white">{t.title}</p>
+                  <p className="mt-0.5 text-[11px] text-steel-500 dark:text-steel-400">{t.subtitle}</p>
+                  <Link
+                    to={t.to}
+                    className="mt-2.5 inline-flex min-h-7 items-center rounded-md bg-[#1a3827] px-3 text-[11px] font-bold uppercase tracking-wider text-white shadow-2xs transition-colors hover:bg-[#254f38] dark:bg-[#1f422e] dark:hover:bg-[#28573d]"
+                  >
+                    {t.action} →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="my-auto text-center py-6 text-xs text-steel-500 dark:text-steel-400">
+              ✓ All terms proposals reviewed
+            </p>
+          )}
+        </div>
+
+        {/* Lane 3: Gate Verification Reviews */}
+        <div className="flex flex-col rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 dark:border-blue-900/40 dark:bg-blue-950/20">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="size-2 rounded-full bg-blue-500" />
+              <h3 className="font-archivo text-xs font-bold uppercase tracking-wider text-blue-950 dark:text-blue-200">
+                Gate Verification Reviews
+              </h3>
+            </div>
+            <span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-300">
+              {gateTasks.length}
+            </span>
+          </div>
+          {gateTasks.length > 0 ? (
+            <ul className="space-y-2.5">
+              {gateTasks.map((t) => (
+                <li key={t.id} className="rounded-lg border border-blue-200 bg-white p-3 shadow-2xs dark:border-blue-900/40 dark:bg-[#16211a]">
+                  <p className="text-xs font-semibold text-ink-900 dark:text-white">{t.title}</p>
+                  <p className="mt-0.5 text-[11px] text-steel-500 dark:text-steel-400">{t.subtitle}</p>
+                  <Link
+                    to={t.to}
+                    className="mt-2.5 inline-flex min-h-7 items-center rounded-md bg-blue-600 px-3 text-[11px] font-bold uppercase tracking-wider text-white shadow-2xs transition-colors hover:bg-blue-700"
+                  >
+                    {t.action} →
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="my-auto text-center py-6 text-xs text-steel-500 dark:text-steel-400">
+              ✓ No pending gate intake reconciliations
+            </p>
+          )}
+        </div>
+      </div>
     </section>
   );
 }
@@ -114,7 +467,7 @@ function NeedsAttention<T extends { id: string; title: string; action: string; t
 const PROVIDER_KPIS = ["materials", "verified", "dispatch", "bookings"] as const;
 
 function ProviderDashboard() {
-  const { dataset, holdBookings, upcomingBookings, attentionTasks } = useProviderDashboardData();
+  const { dataset, holdBookings, upcomingBookings, dispatchTasks, proposalsTasks, gateTasks } = useProviderDashboardData();
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(searchParams.get("tab") ?? "overview");
 
@@ -145,15 +498,23 @@ function ProviderDashboard() {
         description="Live view of your material, demand, deliveries and recovery — with the analytics that answer what to do next."
       />
 
-      <div className="mb-6 flex gap-1 border border-[#e5e2da] bg-[#fdfcfa] p-1 shadow-sm dark:border-steel-800 dark:bg-[#1a2b21] sm:w-max rounded-surface">
-        <button type="button" onClick={() => setActiveTab("overview")} className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${activeTab === "overview" ? "bg-white text-[#26362c] shadow dark:bg-[#2c4233] dark:text-white" : "text-[#7c857d] hover:bg-white/50 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Overview</button>
-        <button type="button" onClick={() => setActiveTab("bookings")} className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${activeTab === "bookings" ? "bg-white text-[#26362c] shadow dark:bg-[#2c4233] dark:text-white" : "text-[#7c857d] hover:bg-white/50 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Bookings</button>
-        <button type="button" onClick={() => setActiveTab("deliveries")} className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${activeTab === "deliveries" ? "bg-white text-[#26362c] shadow dark:bg-[#2c4233] dark:text-white" : "text-[#7c857d] hover:bg-white/50 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Deliveries</button>
+      <div className="mb-6 flex gap-1 rounded-2xl border border-[#e4e0d6] bg-[#f9f8f4] p-1.5 shadow-xs dark:border-steel-800 dark:bg-[#111e16] sm:w-max">
+        <button type="button" onClick={() => setActiveTab("overview")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "overview" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Overview</button>
+        <button type="button" onClick={() => setActiveTab("bookings")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "bookings" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Bookings</button>
+        <button type="button" onClick={() => setActiveTab("deliveries")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "deliveries" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Deliveries</button>
       </div>
 
       {activeTab === "overview" && (
         <>
-          <NeedsAttention tasks={attentionTasks} dataset={dataset} />
+          <ProviderActionToolbar />
+
+          <ProviderInventoryCommercialLedger dataset={dataset} />
+
+          <OperationalPriorityQueue
+            dispatchTasks={dispatchTasks}
+            proposalsTasks={proposalsTasks}
+            gateTasks={gateTasks}
+          />
 
       <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4" aria-label="Operations summary">
         {PROVIDER_KPIS.map((kind, index) => (
@@ -366,7 +727,15 @@ function DashboardColumns({
               </li>
             );
           })}
-          {upcomingBookings.length === 0 && <li className="border border-dashed border-steel-300 px-3 py-6 text-center text-xs text-steel-500 dark:border-steel-700">No upcoming deliveries.</li>}
+          {upcomingBookings.length === 0 && (
+            <li className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#ccd6ce] bg-[#fbfbfa]/70 px-4 py-8 text-center dark:border-steel-800 dark:bg-white/[0.02]">
+              <span className="flex size-9 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-[#1e4631] dark:text-[#00e599]">
+                <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M3 7h11v11H3zM14 11h4l3 3v4h-7z" /><circle cx="7.5" cy="18" r="1.5" /><circle cx="17.5" cy="18" r="1.5" /></svg>
+              </span>
+              <p className="mt-2 text-xs font-semibold text-ink-900 dark:text-white">No upcoming deliveries scheduled</p>
+              <p className="mt-0.5 text-[11px] text-steel-500 dark:text-steel-400">Loads will appear here once bookings are confirmed.</p>
+            </li>
+          )}
         </ul>
       </section>
     </div>
@@ -448,10 +817,10 @@ function ReceiverDashboard() {
         description="Requests, incoming offers, capacity and verified recovery for your facility — in one operational view."
       />
 
-      <div className="mb-6 flex gap-1 border border-[#e5e2da] bg-[#fdfcfa] p-1 shadow-sm dark:border-steel-800 dark:bg-[#1a2b21] sm:w-max rounded-surface">
-        <button type="button" onClick={() => setActiveTab("overview")} className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${activeTab === "overview" ? "bg-white text-[#26362c] shadow dark:bg-[#2c4233] dark:text-white" : "text-[#7c857d] hover:bg-white/50 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Overview</button>
-        <button type="button" onClick={() => setActiveTab("bookings")} className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${activeTab === "bookings" ? "bg-white text-[#26362c] shadow dark:bg-[#2c4233] dark:text-white" : "text-[#7c857d] hover:bg-white/50 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Bookings</button>
-        <button type="button" onClick={() => setActiveTab("deliveries")} className={`flex-1 rounded-lg px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${activeTab === "deliveries" ? "bg-white text-[#26362c] shadow dark:bg-[#2c4233] dark:text-white" : "text-[#7c857d] hover:bg-white/50 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Deliveries</button>
+      <div className="mb-6 flex gap-1 rounded-2xl border border-[#e4e0d6] bg-[#f9f8f4] p-1.5 shadow-xs dark:border-steel-800 dark:bg-[#111e16] sm:w-max">
+        <button type="button" onClick={() => setActiveTab("overview")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "overview" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Overview</button>
+        <button type="button" onClick={() => setActiveTab("bookings")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "bookings" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Bookings</button>
+        <button type="button" onClick={() => setActiveTab("deliveries")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "deliveries" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Deliveries</button>
       </div>
 
       {activeTab === "overview" && (
@@ -502,7 +871,15 @@ function ReceiverDashboard() {
                 </li>
               );
             })}
-            {openDemands.length === 0 && <li className="border border-dashed border-steel-300 px-3 py-6 text-center text-xs text-steel-500 dark:border-steel-700">No open requests — publish one from Request Material.</li>}
+            {openDemands.length === 0 && (
+              <li className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#ccd6ce] bg-[#fbfbfa]/70 px-4 py-8 text-center dark:border-steel-800 dark:bg-white/[0.02]">
+                <span className="flex size-9 items-center justify-center rounded-lg border border-emerald-500/20 bg-emerald-500/10 text-[#1e4631] dark:text-[#00e599]">
+                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M5 4h14v16H5z" /><path d="M8 8h8m-8 4h8m-8 4h5" /></svg>
+                </span>
+                <p className="mt-2 text-xs font-semibold text-ink-900 dark:text-white">No open material requests</p>
+                <p className="mt-0.5 text-[11px] text-steel-500 dark:text-steel-400">Publish a new demand from the Request Material section.</p>
+              </li>
+            )}
           </ul>
         </section>
 
