@@ -350,16 +350,13 @@ const AppSidebar: React.FC = () => {
       >
         <Link to="/">
           {isExpanded || isHovered || isMobileOpen ? (
-            <span className="flex flex-col gap-1">
-              <img src="/images/logo/logo-dark.svg" alt="GreenLoop" width={150} height={36} />
-              <span className="ps-10 text-[10px] leading-3 text-[#b4c5b9]">Materials Recovery Network</span>
-            </span>
+            <img src="/images/logo/logo-dark.svg" alt="GreenLoop" width={170} height={36} />
           ) : (
             <img
               src="/images/logo/logo-icon.svg"
-              alt="Logo"
-              width={32}
-              height={32}
+              alt="GreenLoop"
+              width={36}
+              height={36}
             />
           )}
         </Link>

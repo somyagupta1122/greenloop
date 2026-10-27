@@ -173,11 +173,11 @@ export default function Demand() {
       <section className="relative">
         <VideoPanel
           video={ambientVideo.receiverDemand}
-          aspect="h-[330px] sm:h-[360px] lg:h-[385px]"
+          aspect="h-[340px] sm:h-[360px] lg:h-[320px]"
           className="rounded-none border-0 shadow-none"
           scrim="bg-gradient-to-r from-[#10251a]/95 via-[#10251a]/75 to-[#10251a]/30"
         >
-          <div className="relative z-10 flex h-full flex-col justify-center px-5 pb-8 pt-20 sm:px-9 sm:pt-24 lg:px-12 xl:px-16">
+          <div className="relative z-10 flex h-full flex-col justify-center px-5 pb-5 pt-20 sm:px-9 sm:pt-24 lg:px-12 lg:pt-12 xl:px-16">
             <p className="w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d8e5d9] backdrop-blur-sm sm:text-xs">Receiver operations</p>
             <div className="mt-3 flex flex-wrap items-end justify-between gap-6">
               <div className="max-w-2xl">

@@ -1,7 +1,7 @@
 import Badge from "@/components/ui/badge/Badge";
 import type { AllocationStatus, BookingStatus, MaterialStatus, VerificationStatus, DemandStatus, MaterialOffer } from "@shared/domain/types";
 
-type AnyStatus = AllocationStatus | BookingStatus | MaterialStatus | VerificationStatus | DemandStatus | MaterialOffer["status"] | "completed" | "archived";
+export type AnyStatus = AllocationStatus | BookingStatus | MaterialStatus | VerificationStatus | DemandStatus | MaterialOffer["status"] | "completed" | "archived";
 
 const COLOR: Record<AnyStatus, "success" | "warning" | "error" | "info" | "primary" | "light"> = {
   DRAFT: "light",

@@ -5,6 +5,7 @@ import { Outlet, useLocation } from "react-router";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import Backdrop from "./Backdrop";
+import FloatingAssistant from "./FloatingAssistant";
 
 const LayoutContent: React.FC = () => {
   const { isExpanded, isHovered, isMobileOpen } = useSidebar();
@@ -51,6 +52,7 @@ const LayoutContent: React.FC = () => {
         </main>
       </div>
       </div>
+      <FloatingAssistant />
     </div>
   );
 };
