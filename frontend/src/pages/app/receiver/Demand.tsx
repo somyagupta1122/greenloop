@@ -47,12 +47,17 @@ export default function Demand() {
   const query = searchParams.toString();
   const [expandedOverride, setExpandedOverride] = useState<{ query: string; id: string | null } | null>(null);
   const expandedId = expandedOverride?.query === query ? expandedOverride.id : searchParams.get("demand");
+  const defaultNeededDate = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 14);
+    return d.toISOString().slice(0, 10);
+  };
   const [type, setType] = useState<MaterialTypeKey>(initialType && ["concrete", "brick", "steel", "timber", "plasterboard", "glass"].includes(initialType) ? initialType as MaterialTypeKey : "concrete");
-  const [requiredT, setRequiredT] = useState(searchParams.get("quantityT") ?? "");
-  const [period, setPeriod] = useState("");
+  const [requiredT, setRequiredT] = useState(searchParams.get("quantityT") ?? "50");
+  const [period, setPeriod] = useState(searchParams.get("neededBy") || defaultNeededDate());
   const [budgetPerT, setBudgetPerT] = useState(searchParams.get("budgetPerT") ?? "");
   const [error, setError] = useState("");
-  const [location, setLocation] = useState(user?.location || user?.organization || "");
+  const [location, setLocation] = useState(user?.location || user?.organization || "Main Receiving Facility");
   const [geo, setGeo] = useState<GeoPoint | undefined>();
   const [notes, setNotes] = useState("");
   const [sentMessage, setSentMessage] = useState("");
@@ -69,6 +74,7 @@ export default function Demand() {
 
   useEffect(() => {
     if (searchParams.get("capacity") === "1") window.setTimeout(() => document.getElementById("receiving-capacity")?.scrollIntoView({ behavior: "smooth" }), 0);
+    if (searchParams.get("new") === "1") setIsAdding(true);
   }, [searchParams]);
 
   useEffect(() => {
@@ -173,7 +179,7 @@ export default function Demand() {
       <section className="relative">
         <VideoPanel
           video={ambientVideo.receiverDemand}
-          aspect="h-[330px] sm:h-[360px] lg:h-[385px]"
+          aspect="min-h-[330px] sm:min-h-[360px] lg:min-h-[385px]"
           className="rounded-none border-0 shadow-none"
           scrim="bg-gradient-to-r from-[#10251a]/95 via-[#10251a]/75 to-[#10251a]/30"
         >
@@ -181,11 +187,11 @@ export default function Demand() {
             <p className="w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d8e5d9] backdrop-blur-sm sm:text-xs">Receiver operations</p>
             <div className="mt-3 flex flex-wrap items-end justify-between gap-6">
               <div className="max-w-2xl">
-                <h1 className="font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-[3.5rem]">Request <span className="text-[#71c493]">Material</span></h1>
-                <p className="mt-2 max-w-xl text-sm leading-6 text-white/85 sm:text-base">Find and receive quality construction materials from nearby recovery projects.</p>
+                <h1 className="font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-[3.5rem]">Request <span className="text-[#6ee584]">Material</span></h1>
               </div>
               <button
                 type="button"
+                id="request-material-btn"
                 onClick={() => { setIsAdding(true); setSentMessage(""); }}
                 className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/70 bg-[#062b20]/90 px-3.5 text-[11px] font-medium text-white shadow-md backdrop-blur-sm transition hover:border-white hover:bg-[#0b3b2d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
@@ -253,6 +259,18 @@ export default function Demand() {
                   step="0.1"
                   className={requestInputClass}
                 />
+                <div className="mt-1.5 flex gap-1.5">
+                  {[10, 25, 50, 100].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRequiredT(String(preset))}
+                      className="rounded-md border border-steel-200 bg-steel-50 px-2 py-0.5 text-[11px] font-semibold text-steel-700 hover:bg-steel-100 dark:border-steel-700 dark:bg-steel-800 dark:text-steel-200"
+                    >
+                      {preset}t
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div>
@@ -266,6 +284,7 @@ export default function Demand() {
                   required
                   className={requestInputClass}
                 />
+                <p className="mt-1 text-[11px] text-steel-500 dark:text-steel-400">Default: 14 days lead time</p>
               </div>
 
               <div>
@@ -367,7 +386,13 @@ export default function Demand() {
                         <div className="h-full rounded-full bg-[#269766] transition-all duration-500" style={{ width: `${percentCovered}%` }} />
                       </div>
                       <span className="w-9 text-right text-[11px] font-semibold text-[#5c675f] dark:text-gray-300">{percentCovered.toFixed(0)}%</span>
-                      <button type="button" onClick={() => setExpandedOverride({ query, id: demand.id })} className="ml-2 inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#b9cbbd] px-3 text-xs font-semibold text-[#294934] transition hover:bg-[#eff5ef] dark:border-steel-600 dark:text-loop-300 dark:hover:bg-white/5">
+                      <Link
+                        to={`/app/receiver/providers?materialType=${encodeURIComponent(demand.materialType)}&quantityT=${remainingT > 0 && coveredT > 0 ? remainingT.toFixed(1) : demand.requiredT}&budgetPerT=${demand.budgetPerT ?? ""}&neededBy=${encodeURIComponent(demand.period ?? "")}`}
+                        className="ml-2 inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#2e5e39] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#234a2c] dark:bg-[#437b50] dark:hover:bg-[#529362]"
+                      >
+                        Find Matching Materials {remainingT > 0 && coveredT > 0 ? `(${remainingT.toFixed(1)}t balance)` : ""} <span aria-hidden="true">→</span>
+                      </Link>
+                      <button type="button" onClick={() => setExpandedOverride({ query, id: demand.id })} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#b9cbbd] px-3 text-xs font-semibold text-[#294934] transition hover:bg-[#eff5ef] dark:border-steel-600 dark:text-loop-300 dark:hover:bg-white/5">
                         View details <span aria-hidden="true">→</span>
                       </button>
                     </div>
@@ -503,6 +528,19 @@ export default function Demand() {
                           </div>
                         )}
 
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c5dac9] bg-[#f4f9f5] p-3.5 dark:border-steel-700 dark:bg-[#15251a]">
+                          <div>
+                            <p className="text-xs font-bold text-[#1f4728] dark:text-[#8fe0a4]">Compatible Materials in Market</p>
+                            <p className="mt-0.5 text-xs text-[#516b57] dark:text-gray-300">Automatically ranked by suitability, landed cost, and distance for this demand.</p>
+                          </div>
+                          <Link
+                            to={`/app/receiver/providers?materialType=${encodeURIComponent(demand.materialType)}&quantityT=${remainingT > 0 && coveredT > 0 ? remainingT.toFixed(1) : demand.requiredT}&budgetPerT=${demand.budgetPerT ?? ""}&neededBy=${encodeURIComponent(demand.period ?? "")}`}
+                            className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[#2e5e39] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#234a2c] dark:bg-[#437b50]"
+                          >
+                            Browse Matching Providers {remainingT > 0 && coveredT > 0 ? `(${remainingT.toFixed(1)}t balance)` : ""} →
+                          </Link>
+                        </div>
+
                         <p className="ledger-numeral mt-4 text-xs text-steel-500 dark:text-gray-400">Request ID: {demand.id}</p>
                       </motion.div>
                     )}
@@ -535,11 +573,41 @@ export default function Demand() {
                               </div>
                               <div className="flex flex-wrap gap-2 sm:flex-col sm:w-32">
                                 <StatusBadge status={offer.status} />
-                                {offer.status === "pending" && <>
-                                  <Button size="sm" className="min-h-11 w-full" onClick={() => void acceptOfferAction(offer.id)}>Accept offer</Button>
-                                  <Link className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-ink-900 px-4 text-sm font-semibold text-white dark:bg-white dark:text-ink-900" to={`/app/negotiations/${offer.id}`}>{t("negotiationReview")}</Link>
-                                  <Button size="sm" className="min-h-11 w-full" variant="outline" onClick={() => declineOfferAction(offer.id)}>Decline</Button>
-                                </>}
+                                {offer.status === "pending" && (
+                                  <>
+                                    <Button size="sm" className="min-h-11 w-full" onClick={() => void acceptOfferAction(offer.id)}>Accept offer</Button>
+                                    <Link className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-ink-900 px-4 text-sm font-semibold text-white dark:bg-white dark:text-ink-900" to={`/app/negotiations/${offer.id}`}>{t("negotiationReview")}</Link>
+                                    <Button size="sm" className="min-h-11 w-full" variant="outline" onClick={() => declineOfferAction(offer.id)}>Decline</Button>
+                                  </>
+                                )}
+                                {offer.status === "accepted" && (() => {
+                                  const linkedBooking = dataset.bookings.find(b => (b.offerId === offer.id || (b.demandId === demand.id && b.materialId === offer.passportId)) && b.status !== "cancelled");
+                                  return (
+                                    <>
+                                      {linkedBooking ? (
+                                        <Link
+                                          to={`/app/orders/${linkedBooking.id}`}
+                                          className="inline-flex min-h-10 w-full items-center justify-center rounded-md bg-[#164b2d] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#23633e] dark:bg-[#2f6641]"
+                                        >
+                                          View Order →
+                                        </Link>
+                                      ) : (
+                                        <Link
+                                          to="/app/bookings-deliveries"
+                                          className="inline-flex min-h-10 w-full items-center justify-center rounded-md bg-amber-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-amber-700"
+                                        >
+                                          Schedule Slot →
+                                        </Link>
+                                      )}
+                                      <Link
+                                        to={`/app/negotiations/${offer.id}`}
+                                        className="inline-flex min-h-9 w-full items-center justify-center rounded-md border border-steel-300 px-3 text-xs font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:text-steel-200"
+                                      >
+                                        Final Terms →
+                                      </Link>
+                                    </>
+                                  );
+                                })()}
                               </div>
                               
                               <details className="mt-1 basis-full"><summary className="cursor-pointer text-xs font-semibold text-loop-700 dark:text-loop-300">View Match Analysis</summary>

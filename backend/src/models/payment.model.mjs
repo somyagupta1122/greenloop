@@ -53,9 +53,7 @@ export function createPaymentModel(db) {
       if (!bookingIds.length) return [];
       const placeholders = bookingIds.map(() => '?').join(',');
       const rows = db.prepare(`SELECT * FROM payment_attempts WHERE booking_id IN (${placeholders}) AND (payer_user_id=? OR provider_user_id=?) ORDER BY created_at DESC, id DESC`).all(...bookingIds, userId, userId);
-      const latest = new Map();
-      for (const row of rows) if (!latest.has(row.booking_id)) latest.set(row.booking_id, fromRow(row, row.payer_user_id === userId));
-      return [...latest.values()];
+      return rows.map(row => fromRow(row, row.payer_user_id === userId));
     },
     update(attemptId, updates) {
       const allowed = new Set(['payment_status', 'updated_at', 'paid_at', 'accepted_t', 'accepted_value_minor', 'commission_minor', 'provider_fee_minor', 'refund_amount_minor', 'refund_status', 'payout_amount_minor', 'payout_status', 'payout_reference', 'settled_at', 'disputed_at', 'dispute_reason']);

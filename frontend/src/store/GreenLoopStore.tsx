@@ -61,6 +61,8 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
     addMaterialAction: input => run("addMaterialAction", [input], null),
     updateMaterialAction: (id, input) => run("updateMaterialAction", [id, input], false),
     deleteMaterialAction: id => run("deleteMaterialAction", [id], false),
+    setMaterialListingStatusAction: (id, status) => run("setMaterialListingStatusAction", [id, status], false),
+    bulkImportMaterialsAction: items => run("bulkImportMaterialsAction", [items], null),
     updateDemandAction: (id, input) => run("updateDemandAction", [id, input], false),
     deleteDemandAction: id => run("deleteDemandAction", [id], false),
     addDemandAction: input => run("addDemandAction", [input], null),
@@ -87,8 +89,14 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
     rescheduleRequestAction: (id, slot) => run("rescheduleRequestAction", [id, slot], false),
     receiveLoadAction: (id, tonnes, evidence) => run("receiveLoadAction", [id, tonnes, evidence], false),
     verifyLoadAction: (id, accepted, rejected, reason) => run("verifyLoadAction", [id, accepted, rejected, reason], false),
-    createPaymentAttemptAction: bookingId => run("createPaymentAttemptAction", [{ bookingId }], null),
+    directOrderMaterialAction: input => run("directOrderMaterialAction", [input], null),
+    createPaymentAttemptAction: input => run("createPaymentAttemptAction", [typeof input === "string" ? { bookingId: input } : input], null),
     disputePaymentAction: (bookingId, reason) => run("disputePaymentAction", [{ bookingId, reason }], false),
+    addMaterialEvidenceAction: (materialId, item) => run("addMaterialEvidenceAction", [materialId, item], null),
+    removeMaterialEvidenceAction: (materialId, evidenceRefOrId) => run("removeMaterialEvidenceAction", [materialId, evidenceRefOrId], false),
+    submitPassportForReviewAction: (materialId, notes) => run("submitPassportForReviewAction", [materialId, notes], null),
+    reviewPassportAction: input => run("reviewPassportAction", [input], null),
+    updateMaterialPassportDetailsAction: (materialId, input) => run("updateMaterialPassportDetailsAction", [materialId, input], null),
   };
   const loading = ready && user && loadedFor !== identity;
   return <Context.Provider value={value}>

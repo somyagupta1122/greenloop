@@ -15,12 +15,20 @@ export function formatDate(iso: string): string {
   return `${parseInt(dd, 10)} ${MONTHS[parseInt(mm, 10) - 1]} ${yyyy}`;
 }
 
-export function formatINR(value: number): string {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(value);
+export function formatINR(value: number, options?: { maximumFractionDigits?: number; minimumFractionDigits?: number }): string {
+  const isFractional = value > 0 && value < 100 && value % 1 !== 0;
+  const maxDigits = options?.maximumFractionDigits ?? (isFractional ? 2 : 0);
+  const minDigits = options?.minimumFractionDigits ?? (isFractional ? 2 : 0);
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: maxDigits,
+    minimumFractionDigits: minDigits,
+  }).format(value);
 }
 
-export function formatINRPerT(value: number): string {
-  return `${formatINR(value)}/tonne`;
+export function formatINRPerT(value: number, options?: { maximumFractionDigits?: number; minimumFractionDigits?: number }): string {
+  return `${formatINR(value, options)}/tonne`;
 }
 
 /** Human label for a material type key, including provider-defined custom types. */
@@ -49,3 +57,18 @@ export function formatStamp(iso: string): string {
   }
   return d;
 }
+
+export function isReusableAsset(material: {
+  reusable?: boolean;
+  condition?: string;
+  grade?: string;
+  type?: string;
+}): boolean {
+  return (
+    material.reusable === true ||
+    material.condition === "good" ||
+    material.grade === "A" ||
+    (Boolean(material.type) && ["steel", "timber", "brick"].includes(material.type as string) && material.condition !== "poor")
+  );
+}
+

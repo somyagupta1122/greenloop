@@ -71,23 +71,30 @@ export async function generateOrderInvoice(
       : invoice.quantityT * invoice.unitPricePerT;
   let y = 18;
 
+  pdf.setFillColor(245, 158, 11);
+  pdf.rect(0, 0, pageWidth, 6, "F");
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(7.5);
+  pdf.text("DEMO RECEIPT — NO REAL MONEY CHARGED · SIMULATED TRANSACTION", pageWidth / 2, 4.5, { align: "center" });
+
   pdf.setFillColor(...green);
-  pdf.rect(0, 0, pageWidth, 42, "F");
+  pdf.rect(0, 6, pageWidth, 38, "F");
   pdf.setFillColor(82, 150, 117);
-  pdf.circle(margin + 4, 20, 4, "F");
+  pdf.circle(margin + 4, 23, 4, "F");
   pdf.setTextColor(255, 255, 255);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(18);
-  pdf.text("GREENLOOP", margin + 12, 19);
+  pdf.text("GREENLOOP", margin + 12, 22);
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(8);
-  pdf.text("MATERIALS RECOVERY NETWORK", margin + 12, 25);
+  pdf.text("MATERIALS RECOVERY NETWORK", margin + 12, 28);
   pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(20);
-  pdf.text("ORDER SUMMARY", right, 20, { align: "right" });
+  pdf.setFontSize(18);
+  pdf.text("DEMO RECEIPT", right, 22, { align: "right" });
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(9);
-  pdf.text(invoiceNumber, right, 28, { align: "right" });
+  pdf.text(invoiceNumber, right, 30, { align: "right" });
 
   y = 54;
   pdf.setTextColor(...green);
@@ -255,20 +262,24 @@ export async function generateOrderInvoice(
     pdf.setTextColor(...green);
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(10);
-    pdf.text("PAYMENT SUMMARY", margin, y);
+    pdf.text("DEMO SETTLEMENT & ESCROW SUMMARY", margin, y);
     y += 7;
     pdf.setTextColor(...muted);
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
     const payment = invoice.payment;
     const paymentRows: [string, string][] = [
-      ["Payment status", payment.paymentStatus],
-      ["Amount collected", formatCurrency(payment.amountMinor / 100)],
+      ["Escrow status", `${payment.paymentStatus.toUpperCase()} (Simulated Demo)`],
+      ["Transaction reference", printable(payment.providerReference)],
+      ["Simulated escrow deposit", formatCurrency(payment.amountMinor / 100)],
+      ...(payment.paidAt ? [["Deposit timestamp", printable(payment.paidAt)] as [string, string]] : []),
+      ...(payment.acceptedT !== undefined ? [["Weighbridge accepted tonnage", `${payment.acceptedT} t`] as [string, string]] : []),
       ...(payment.acceptedT !== undefined ? [["Accepted material value", formatCurrency(payment.acceptedValueMinor / 100)] as [string, string]] : []),
-      ...(payment.acceptedT !== undefined ? [["GreenLoop commission (5%)", formatCurrency(payment.commissionMinor / 100)] as [string, string]] : []),
-      ...(payment.providerFeeMinor > 0 ? [["Provider fee", formatCurrency(payment.providerFeeMinor / 100)] as [string, string]] : []),
-      ...(payment.refundAmountMinor > 0 ? [["Adjustment / refund", `${formatCurrency(payment.refundAmountMinor / 100)} (${payment.refundStatus})`] as [string, string]] : []),
-      ...(payment.payoutAmountMinor > 0 ? [["Provider payout", `${formatCurrency(payment.payoutAmountMinor / 100)} (${payment.payoutStatus})`] as [string, string]] : []),
+      ...(payment.acceptedT !== undefined ? [["GreenLoop platform commission (5%)", formatCurrency(payment.commissionMinor / 100)] as [string, string]] : []),
+      ...(payment.providerFeeMinor > 0 ? [["Provider processing fee", formatCurrency(payment.providerFeeMinor / 100)] as [string, string]] : []),
+      ...(payment.payoutAmountMinor > 0 ? [["Provider net payout", `${formatCurrency(payment.payoutAmountMinor / 100)} (${payment.payoutStatus}${payment.payoutReference ? ` · Ref: ${payment.payoutReference}` : ""})`] as [string, string]] : []),
+      ...(payment.refundAmountMinor > 0 ? [["Buyer partial-delivery refund", `${formatCurrency(payment.refundAmountMinor / 100)} (${payment.refundStatus})`] as [string, string]] : []),
+      ...(payment.disputedAt ? [["Dispute record", `DISPUTED (${printable(payment.disputeReason || "Delivery disputed")})`] as [string, string]] : []),
     ];
     for (const [label, value] of paymentRows) {
       pdf.text(label, margin, y);
@@ -277,14 +288,18 @@ export async function generateOrderInvoice(
     }
   }
 
-  pdf.setFillColor(246, 248, 246);
-  pdf.roundedRect(margin, 250, right - margin, 20, 1.5, 1.5, "F");
+  pdf.setFillColor(254, 243, 199);
+  pdf.roundedRect(margin, 246, right - margin, 26, 1.5, 1.5, "F");
+  pdf.setTextColor(180, 83, 9);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(8);
+  pdf.text("DEMO RECEIPT — NO REAL MONEY CHARGED", margin + 4, 252);
   pdf.setTextColor(...muted);
   pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(8);
+  pdf.setFontSize(7.5);
   const note =
-    "Order / Payment Summary generated from GreenLoop order records. This document is not a tax invoice; tax calculations are not included.";
-  pdf.text(pdf.splitTextToSize(note, right - margin - 8), margin + 4, 258);
+    "This document was generated on the GreenLoop Materials Recovery Network demo environment. No banking APIs were called and no real monetary transactions or escrows occurred. This summary is for testing and demonstration workflows only. Tax calculations are not included.";
+  pdf.text(pdf.splitTextToSize(note, right - margin - 8), margin + 4, 257);
   pdf.setDrawColor(218, 226, 219);
   pdf.line(margin, 281, right, 281);
   pdf.setFontSize(7);

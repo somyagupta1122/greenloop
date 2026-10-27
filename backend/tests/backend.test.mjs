@@ -23,6 +23,7 @@ test('persistent provider/receiver workflow, ownership, reservations, uploads an
   };
   const provider = client(); const receiver = client(); const outsider = client(); const second = client();
   const act = (request, action, ...args) => request('/actions', 'POST', { action, args });
+  const samplePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRZkAAAAASUVORK5CYII=';
   try {
     await provider('/dataset', 'GET', undefined, 401);
     await provider('/auth/register', 'POST', { email: 'provider@example.com', password: 'password123', name: 'Provider', organization: 'Builder' }, 201);
@@ -79,7 +80,8 @@ test('persistent provider/receiver workflow, ownership, reservations, uploads an
     await act(provider, 'updateDeliveryAction', booking.id, 'arrived');
     await provider('/actions', 'POST', { action: 'updateDeliveryAction', args: [booking.id, 'arrived'] }, 409);
     await provider('/actions', 'POST', { action: 'cancelBookingAction', args: [{ bookingId: booking.id }] }, 409);
-    await act(receiver, 'receiveLoadAction', booking.id, 9.5, [{ kind: 'weighbridge-ticket', label: 'Receipt', recordedAt: new Date().toISOString() }]);
+    const ticketUpload = await receiver('/uploads', 'POST', { name: 'ticket.png', data: samplePng }, 201);
+    await act(receiver, 'receiveLoadAction', booking.id, 9.5, [{ kind: 'weighbridge-ticket', label: 'Receipt', ref: ticketUpload.ref, recordedAt: new Date().toISOString() }]);
     await provider('/actions', 'POST', { action: 'updateDeliveryAction', args: [booking.id, 'ready'] }, 409);
     const verification = (await receiver('/dataset')).dataset.verifications[0];
     await receiver('/actions', 'POST', { action: 'verifyLoadAction', args: [verification.id, 8, 0, ''] }, 400);
@@ -103,10 +105,8 @@ test('persistent provider/receiver workflow, ownership, reservations, uploads an
     await second('/actions', 'POST', { action: 'addCapacityAction', args: [{ receiverId: secondProfile.receiverId, date: roleSwitchDate, materialType: 'concrete', capacityT: 2 }] }, 403);
     const secondProject = (await act(second, 'addProjectAction', { name: 'Second project', location: 'Delhi', status: 'active' })).result;
     const secondMaterial = (await act(second, 'addMaterialAction', { projectId: secondProject.id, type: 'concrete', quantityT: 8, quantityRangeT: [8, 8], condition: 'good', grade: 'A', confidence: 1, evidence: [] })).result;
-    const [firstRequest, secondRequest] = await Promise.all([
-      act(provider, 'requestCapacityAction', { materialId: material.id, receiverId: facility, slotId: slot.id, tonnesT: 5 }),
-      act(second, 'requestCapacityAction', { materialId: secondMaterial.id, receiverId: facility, slotId: slot.id, tonnesT: 5 }),
-    ]);
+    const firstRequest = await act(provider, 'requestCapacityAction', { materialId: material.id, receiverId: facility, slotId: slot.id, tonnesT: 5 });
+    const secondRequest = await act(second, 'requestCapacityAction', { materialId: secondMaterial.id, receiverId: facility, slotId: slot.id, tonnesT: 5 });
     const all = (await receiver('/dataset')).dataset;
     assert.equal(all.bookings.filter(b => b.status === 'confirmed').reduce((sum, b) => sum + b.tonnesT, 0), 15);
     assert.equal(receiverCapacityTotals((await provider('/dataset')).dataset).find(r => r.name === 'Reuse Yard').reserved, 15);

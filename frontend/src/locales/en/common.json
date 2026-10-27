@@ -207,6 +207,7 @@
     },
     "items": {
       "explore": "Home",
+      "assistant": "AI Copilot",
       "dashboard": "Dashboard",
       "projects": "Projects",
       "materials": "Inventory",

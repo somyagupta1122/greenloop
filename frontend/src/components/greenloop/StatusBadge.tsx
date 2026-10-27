@@ -1,7 +1,7 @@
 import Badge from "@/components/ui/badge/Badge";
 import type { AllocationStatus, BookingStatus, MaterialStatus, VerificationStatus, DemandStatus, MaterialOffer } from "@shared/domain/types";
 
-type AnyStatus = AllocationStatus | BookingStatus | MaterialStatus | VerificationStatus | DemandStatus | MaterialOffer["status"] | "completed" | "archived";
+export type AnyStatus = AllocationStatus | BookingStatus | MaterialStatus | VerificationStatus | DemandStatus | MaterialOffer["status"] | "completed" | "archived" | "disputed" | "unverified" | "evidence-submitted" | "under-review";
 
 const COLOR: Record<AnyStatus, "success" | "warning" | "error" | "info" | "primary" | "light"> = {
   DRAFT: "light",
@@ -27,6 +27,10 @@ const COLOR: Record<AnyStatus, "success" | "warning" | "error" | "info" | "prima
   COVERED: "success",
   PAUSED: "light",
   CANCELLED: "light",
+  disputed: "error",
+  unverified: "light",
+  "evidence-submitted": "warning",
+  "under-review": "warning",
 };
 
 const LABEL: Record<AnyStatus, string> = {
@@ -53,6 +57,10 @@ const LABEL: Record<AnyStatus, string> = {
   COVERED: "Covered",
   PAUSED: "Paused",
   CANCELLED: "Cancelled",
+  disputed: "Disputed",
+  unverified: "Unverified",
+  "evidence-submitted": "Evidence Submitted",
+  "under-review": "Under Review",
 };
 
 /** One mapping for every status pill in the product — no ad-hoc colors. */

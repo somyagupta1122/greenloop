@@ -19,9 +19,6 @@ export default function AuditTrail() {
       >
         <p className="eyebrow-label text-loop-600 dark:text-loop-400">Shared ledger</p>
         <h1 className="mt-3 font-archivo font-bold tracking-tight text-ink-900 dark:text-white gl-page-title">Activity history</h1>
-        <p className="mt-3 max-w-2xl text-steel-600 dark:text-gray-400">
-          Provider and receiver actions appear here from the same GreenLoop state — {events.length} event{events.length === 1 ? "" : "s"} recorded.
-        </p>
       </motion.header>
 
       {events.length === 0 ? (

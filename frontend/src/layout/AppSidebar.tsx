@@ -40,7 +40,7 @@ type NavItem = {
 const providerNavItems: NavItem[] = [
   { icon: <GridIcon fontSize={24} />, name: "Home", key: "explore", path: "/app/explore" },
   { icon: <BoxMoving fontSize={24} />, name: "Inventory", key: "materials", path: "/app/materials" },
-  { icon: <ListIcon fontSize={24} />, name: "Requests", key: "marketDemand", path: "/app/market-demand" },
+  { icon: <ListIcon fontSize={24} />, name: "Active Demand", key: "marketDemand", path: "/app/market-demand" },
   { icon: <BoxMoving fontSize={24} />, name: "My Orders", key: "bookings-deliveries", path: "/app/bookings-deliveries" },
   { icon: <CheckCircleIcon fontSize={24} />, name: "Verification", key: "verification", path: "/app/verification" },
 ];
@@ -328,10 +328,22 @@ const AppSidebar: React.FC = () => {
     </ul>
   );
 
+  const switchWorkspace = async (nextWorkspace: Role) => {
+    if (user?.activeWorkspace === nextWorkspace) return;
+    const ok = await setActiveWorkspace(nextWorkspace);
+    if (ok) {
+      const isRoleSpecific = location.pathname.startsWith("/app/receiver") ||
+        ["/app/explore", "/app/materials", "/app/market-demand", "/app/verification"].includes(location.pathname);
+      if (isRoleSpecific) {
+        navigate(nextWorkspace === "receiver" ? "/app/receiver/overview" : "/app/explore");
+      }
+    }
+  };
+
   return (
     <aside
       className={cn(
-        "fixed inset-s-0 top-0 z-50 flex h-screen flex-col border-e border-[#294437] bg-[#173528] px-4 text-[#f4f2ed] transition-all duration-300 ease-in-out xl:translate-x-0 xl:rtl:translate-x-0",
+        "fixed inset-s-0 top-0 z-50 flex h-screen flex-col border-e border-[#1a3325] bg-[#0c1811] px-3.5 text-[#f4f2ed] shadow-2xl transition-all duration-300 ease-in-out xl:translate-x-0 xl:rtl:translate-x-0",
         isExpanded || isMobileOpen ? "w-72.5" : isHovered ? "w-72.5" : "w-22.5",
         isMobileOpen
           ? "translate-x-0"
@@ -342,15 +354,18 @@ const AppSidebar: React.FC = () => {
     >
       <div
         className={cn(
-          "flex items-start py-6",
+          "flex items-start py-5 px-1",
           !isExpanded && !isHovered ? "xl:justify-center" : "justify-start",
         )}
       >
-        <Link to="/">
+        <Link to="/" className="focus:outline-none">
           {isExpanded || isHovered || isMobileOpen ? (
             <span className="flex flex-col gap-1">
-              <img src="/images/logo/logo-dark.svg" alt="GreenLoop" width={150} height={36} />
-              <span className="ps-10 text-[10px] leading-3 text-[#b4c5b9]">Materials Recovery Network</span>
+              <img src="/images/logo/logo-dark.svg" alt="GreenLoop" width={140} height={34} />
+              <span className="flex items-center gap-1.5 ps-9 text-[10px] font-semibold tracking-wider text-[#9db4a3] uppercase">
+                <span className="size-1.5 rounded-full bg-[#00e599]" aria-hidden="true" />
+                Recovery Network
+              </span>
             </span>
           ) : (
             <img
@@ -363,49 +378,88 @@ const AppSidebar: React.FC = () => {
         </Link>
       </div>
 
-      {user?.workspaces.includes("provider") && user.workspaces.includes("receiver") && (
-        <div className="mb-4 px-1">
+      {/* Universal Dual Workspace Switcher */}
+      <div className="mb-4 px-1">
+        {isExpanded || isHovered || isMobileOpen ? (
+          <div className="rounded-xl border border-white/10 bg-[#0d1c14] p-1 shadow-inner">
+            <div className="grid grid-cols-2 gap-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => switchWorkspace("provider")}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-lg py-2 transition-all duration-200",
+                  user?.activeWorkspace !== "receiver"
+                    ? "bg-[#1f422e] text-white shadow-sm border border-emerald-400/20"
+                    : "text-white/60 hover:bg-white/[0.05] hover:text-white"
+                )}
+                aria-label="Switch to Provider workspace"
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    user?.activeWorkspace !== "receiver" ? "bg-[#00e599] shadow-[0_0_6px_#00e599]" : "bg-white/30"
+                  )}
+                />
+                <span>Provider</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchWorkspace("receiver")}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-lg py-2 transition-all duration-200",
+                  user?.activeWorkspace === "receiver"
+                    ? "bg-[#1f422e] text-white shadow-sm border border-emerald-400/20"
+                    : "text-white/60 hover:bg-white/[0.05] hover:text-white"
+                )}
+                aria-label="Switch to Receiver workspace"
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    user?.activeWorkspace === "receiver" ? "bg-[#00e599] shadow-[0_0_6px_#00e599]" : "bg-white/30"
+                  )}
+                />
+                <span>Receiver</span>
+              </button>
+            </div>
+          </div>
+        ) : (
           <button
             type="button"
-            onClick={async () => {
-              const nextWorkspace: Role = user.activeWorkspace === "receiver" ? "provider" : "receiver";
-              if (await setActiveWorkspace(nextWorkspace)) {
-                navigate(nextWorkspace === "receiver" ? "/app/receiver/overview" : "/app/explore");
-              }
-            }}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-3 text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-white/10"
-            aria-label={t(user.activeWorkspace === "receiver" ? "sidebar.workspace.switchToProvider" : "sidebar.workspace.switchToReceiver")}
-            title={t(user.activeWorkspace === "receiver" ? "sidebar.workspace.switchToProvider" : "sidebar.workspace.switchToReceiver")}
+            onClick={() => switchWorkspace(user?.activeWorkspace === "receiver" ? "provider" : "receiver")}
+            className="flex min-h-10 w-full items-center justify-center gap-1 rounded-xl border border-white/10 bg-[#0d1c14] px-1 text-xs font-bold text-white transition-colors hover:bg-white/10"
+            aria-label={user?.activeWorkspace === "receiver" ? "Switch to Provider workspace" : "Switch to Receiver workspace"}
+            title={user?.activeWorkspace === "receiver" ? "Switch to Provider workspace" : "Switch to Receiver workspace"}
           >
-            <span>{isExpanded || isHovered || isMobileOpen ? t(user.activeWorkspace === "receiver" ? "sidebar.workspace.receiver" : "sidebar.workspace.provider") : user.activeWorkspace === "receiver" ? "R" : "P"}</span>
-            <span aria-hidden="true">↔</span>
+            <span className="text-[#00e599]">{user?.activeWorkspace === "receiver" ? "R" : "P"}</span>
+            <span aria-hidden="true" className="text-[10px] text-white/50">⇄</span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto duration-300 ease-linear">
         <nav className="mb-6">
           <div className="flex flex-col gap-4">
             <div>
               <h2
-                className={`mb-3 flex text-[10px] font-semibold leading-5 uppercase tracking-[0.16em] text-white/40 ${
+                className={`mb-2.5 flex text-[10px] font-bold leading-5 uppercase tracking-[0.18em] text-[#7d9b87] ${
                   !isExpanded && !isHovered
                     ? "xl:justify-center"
-                    : "justify-start"
+                    : "justify-start px-1"
                 }`}
               >
                 {isExpanded || isHovered || isMobileOpen ? (
                   t("sidebar.groups.menu")
                 ) : (
-                  <HorizontaLDots className="size-6" />
+                  <HorizontaLDots className="size-5" />
                 )}
               </h2>
               {renderMenuItems(currentNavItems, "main")}
             </div>
 
             <div>
-              <h2 className={`mb-3 flex text-[10px] font-semibold leading-5 uppercase tracking-[0.16em] text-white/40 ${!isExpanded && !isHovered ? "xl:justify-center" : "justify-start"}`}>
-                {isExpanded || isHovered || isMobileOpen ? t("sidebar.groups.others") : <HorizontaLDots className="size-6" />}
+              <h2 className={`mb-2.5 flex text-[10px] font-bold leading-5 uppercase tracking-[0.18em] text-[#7d9b87] ${!isExpanded && !isHovered ? "xl:justify-center" : "justify-start px-1"}`}>
+                {isExpanded || isHovered || isMobileOpen ? t("sidebar.groups.others") : <HorizontaLDots className="size-5" />}
               </h2>
               {renderMenuItems(currentReferenceItems, "others")}
             </div>
