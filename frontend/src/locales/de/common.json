@@ -185,6 +185,7 @@
     },
     "items": {
       "explore": "Startseite",
+      "assistant": "KI-Copilot",
       "dashboard": "Dashboard",
       "projects": "Projekte",
       "materials": "Inventar",

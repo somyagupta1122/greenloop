@@ -1,4 +1,4 @@
-import type { GreenLoopDataset, MaterialPassport, DemandRecord, Project, ReceiverDaySlot, SupportRequest, MaterialOffer, Evidence, MaterialUpdate, DemandUpdate, FinalTermsProposal, BookingPayment } from "@shared/domain/types";
+import type { GreenLoopDataset, MaterialPassport, DemandRecord, Project, ReceiverDaySlot, SupportRequest, MaterialOffer, Evidence, MaterialUpdate, DemandUpdate, FinalTermsProposal, BookingPayment, Booking } from "@shared/domain/types";
 import type { DeliveryInput } from "@shared/domain/capacity";
 type RequestCapacityAction = (input: {
   materialId: string;
@@ -7,7 +7,7 @@ type RequestCapacityAction = (input: {
   tonnesT: number;
 }) => Promise<boolean>;
 type CancelBookingAction = (input: { bookingId: string; reason?: string }) => Promise<boolean>;
-type DispatchAction = (input: { bookingId: string }) => Promise<boolean>;
+type DispatchAction = (input: { bookingId: string; documents?: Evidence[] }) => Promise<boolean>;
 type VerifyAction = (input: { bookingId: string } & Omit<DeliveryInput, "bookingId" | "actor" | "at">) => Promise<boolean>;
 type AddMaterialAction = (input: Omit<MaterialPassport, "id" | "status" | "surveyedAt">) => Promise<MaterialPassport | null>;
 type AddDemandInput = Omit<DemandRecord, "id" | "status" | "createdAt" | "receiverId"> & { receiverId?: string; targetProviderId?: string; targetMaterialId?: string };
@@ -27,6 +27,8 @@ export interface GreenLoopStoreValue {
   addMaterialAction: AddMaterialAction;
   updateMaterialAction: (id: string, input: MaterialUpdate) => Promise<boolean>;
   deleteMaterialAction: (id: string) => Promise<boolean>;
+  setMaterialListingStatusAction: (id: string, status: "draft" | "published" | "paused" | "archived") => Promise<boolean>;
+  bulkImportMaterialsAction: (items: unknown[]) => Promise<unknown[] | null>;
   updateDemandAction: (id: string, input: DemandUpdate) => Promise<boolean>;
   deleteDemandAction: (id: string) => Promise<boolean>;
   addDemandAction: AddDemandAction;
@@ -53,6 +55,12 @@ export interface GreenLoopStoreValue {
   rescheduleRequestAction: (bookingId: string, slotId: string) => Promise<boolean>;
   receiveLoadAction: (bookingId: string, actualT: number, evidence: Evidence[]) => Promise<boolean>;
   verifyLoadAction: (verificationId: string, acceptedT: number, rejectedT: number, rejectReason?: string) => Promise<boolean>;
-  createPaymentAttemptAction: (bookingId: string) => Promise<BookingPayment | null>;
+  directOrderMaterialAction: (input: { materialId: string; quantityT: number; deliveryDate?: string; destination?: string; notes?: string; idempotencyKey?: string }) => Promise<Booking | null>;
+  createPaymentAttemptAction: (input: string | { bookingId: string; method?: "upi" | "card" | "netbanking"; simulateOutcome?: "captured" | "failed" | "manual" }) => Promise<BookingPayment | null>;
   disputePaymentAction: (bookingId: string, reason: string) => Promise<boolean>;
+  addMaterialEvidenceAction: (materialId: string, item: Evidence) => Promise<MaterialPassport | null>;
+  removeMaterialEvidenceAction: (materialId: string, evidenceRefOrId: string) => Promise<boolean>;
+  submitPassportForReviewAction: (materialId: string, notes?: string) => Promise<MaterialPassport | null>;
+  reviewPassportAction: (input: { materialId: string; status: "verified" | "rejected"; notes?: string; rejectionReason?: string; evidenceReviews?: Array<{ refOrId: string; status: "valid" | "rejected"; notes?: string; rejectionReason?: string }> }) => Promise<MaterialPassport | null>;
+  updateMaterialPassportDetailsAction: (materialId: string, input: { name?: string; dimensions?: string; provenance?: unknown; surveyNotes?: string }) => Promise<MaterialPassport | null>;
 }

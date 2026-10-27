@@ -88,8 +88,8 @@ export function createBackend(options = {}) {
   const sessionModel = postgres?.sessionModel ?? createSessionModel(db);
   const uploadModel = postgres?.uploadModel ?? createUploadModel(db);
   const userModel = postgres?.userModel ?? createUserModel(db);
-  const negotiationModel = createNegotiationModel(featureDb);
-  const paymentModel = createPaymentModel(featureDb);
+  const negotiationModel = postgres?.negotiationModel ?? createNegotiationModel(featureDb);
+  const paymentModel = postgres?.paymentModel ?? createPaymentModel(featureDb);
   const adminModel = createAdminModel(featureDb);
   const supportModel = createSupportModel(featureDb);
   const auctionModel = createAuctionModel(featureDb);
@@ -97,7 +97,7 @@ export function createBackend(options = {}) {
   datasetModel.initialize();
   if (!postgres) supportModel.ensureRequests(datasetModel.load().supportRequests);
 
-  const paymentProvider = options.paymentProvider ?? createMockPaymentProvider();
+  const paymentProvider = options.paymentProvider ?? createMockPaymentProvider(options.paymentOptions);
   const paymentService = createPaymentService({ paymentModel, provider: paymentProvider, datasetModel,
     runWebhook: operation => postgres ? postgres.run(operation) : operation() });
   const monetizationService = createMonetizationService({ model: monetizationModel, provider: paymentProvider, datasetModel, userModel, adminModel, auctionModel });

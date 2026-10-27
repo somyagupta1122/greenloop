@@ -42,9 +42,6 @@ export default function Verification() {
         <div className="relative flex min-h-48 flex-col justify-end p-5 text-white sm:min-h-52 sm:p-7">
           <p className="eyebrow-label text-loop-300">GreenLoop operations</p>
           <h1 className="mt-2 font-archivo font-bold tracking-tight gl-page-title">Proof of Recovery</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/80 sm:text-base">
-            Review confirmed intake records, accepted quantities and the evidence behind every recovered load.
-          </p>
           <p className="mt-3 text-xs font-medium text-white/90 sm:text-sm">
             Status: {dataset.verifications.length} {dataset.verifications.length === 1 ? "record" : "records"} · {totalAccepted.toFixed(1)} t accepted · {totalRejected.toFixed(1)} t rejected
           </p>
@@ -154,10 +151,28 @@ export function VerificationRecordCard({ verification }: { verification: Verific
               </p>
               <p className="mt-2 text-xs font-semibold text-loop-700 dark:text-loop-300">{unitPrice !== undefined ? `${formatINRPerT(unitPrice)} · ${formatINR(unitPrice * verification.acceptedT)} accepted value` : "Price on request"}</p>
             </div>
-            <span className="inline-flex shrink-0 items-center gap-1.5 border border-steel-200 px-2.5 py-1 text-xs font-medium text-steel-600 dark:border-steel-700 dark:text-steel-300">
-              <span className="size-1.5 rounded-full bg-loop-600" aria-hidden="true" />
-              {verification.evidence.length} evidence {verification.evidence.length === 1 ? "record" : "records"}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex shrink-0 items-center gap-1.5 border border-steel-200 px-2.5 py-1 text-xs font-medium text-steel-600 dark:border-steel-700 dark:text-steel-300">
+                <span className="size-1.5 rounded-full bg-loop-600" aria-hidden="true" />
+                {verification.evidence.length} evidence {verification.evidence.length === 1 ? "record" : "records"}
+              </span>
+              {verification.bookingId && (
+                <Link
+                  to={`/app/orders/${verification.bookingId}`}
+                  className="rounded-lg bg-[#1a3827] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#28573d] dark:bg-[#00e599] dark:text-[#0c1811]"
+                >
+                  Order Workspace →
+                </Link>
+              )}
+              {material?.id && (
+                <Link
+                  to={`/app/materials/${material.id}`}
+                  className="rounded-lg border border-steel-300 bg-white px-2.5 py-1 text-xs font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:bg-steel-800 dark:text-gray-300"
+                >
+                  Passport →
+                </Link>
+              )}
+            </div>
           </div>
 
           <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">

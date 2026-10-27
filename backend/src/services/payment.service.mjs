@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { requireThat } from '../validation.mjs';
 
 const now = () => new Date().toISOString();
@@ -36,7 +37,7 @@ export function createPaymentService({ paymentModel, provider, datasetModel, run
   const schedulePayout = attempt => provider.createPayout({ providerReference: attempt.providerReference, amountMinor: attempt.payoutAmountMinor }, deliver);
 
   const service = {
-    createAttempt({ booking, dataset, user }) {
+    createAttempt({ booking, dataset, user, method = 'upi', simulateOutcome }) {
       requireThat(booking.status === 'confirmed' && booking.receiverAcceptedAt, 'Payment is available only for a confirmed, receiver-accepted booking.', 409);
       const existing = paymentModel.latestForBooking(booking.id);
       if (existing?.paymentStatus === 'pending' || existing?.paymentStatus === 'paid' || existing?.paymentStatus === 'adjustment' || existing?.paymentStatus === 'disputed') return existing;
@@ -49,9 +50,9 @@ export function createPaymentService({ paymentModel, provider, datasetModel, run
       const receiverUserId = datasetModel.ownerId(booking.receiverId);
       const providerUserId = datasetModel.ownerId(booking.materialId);
       requireThat(receiverUserId === user.id && providerUserId, 'Only the booking Receiver can initiate payment.', 403);
-      const intent = provider.createPaymentIntent({ bookingId: booking.id, amountMinor, currency: 'INR' });
+      const intent = provider.createPaymentIntent({ bookingId: booking.id, amountMinor, currency: 'INR', method });
       const attempt = paymentModel.createAttempt({ bookingId: booking.id, payerUserId: receiverUserId, providerUserId, providerName: provider.name, providerReference: intent.providerReference, qrPayload: intent.qrPayload, amountMinor, createdAt: now() });
-      provider.schedulePaymentResult({ providerReference: intent.providerReference, amountMinor }, deliver);
+      provider.schedulePaymentResult({ providerReference: intent.providerReference, amountMinor, outcome: simulateOutcome }, deliver);
       return attempt;
     },
     afterVerification(dataset, bookingId) {
@@ -77,6 +78,56 @@ export function createPaymentService({ paymentModel, provider, datasetModel, run
       const at = now();
       requireThat(paymentModel.markDisputed(attempt.attemptId, { disputed_at: at, dispute_reason: reason || 'Delivery disputed', updated_at: at }), 'Payout processing has already begun.', 409);
       return paymentModel.latestForBooking(bookingId);
+    },
+    getSession(providerReference) {
+      const attempt = paymentModel.byProviderReference(providerReference);
+      if (!attempt) return null;
+      const dataset = datasetModel.load();
+      const booking = dataset.bookings.find(b => b.id === attempt.bookingId);
+      const material = dataset.materials.find(m => m.id === booking?.materialId);
+      const project = dataset.projects.find(p => p.id === material?.projectId);
+      return {
+        reference: attempt.providerReference,
+        attemptId: attempt.attemptId,
+        bookingId: attempt.bookingId,
+        merchantName: project?.name ? `${project.name} (GreenLoop Escrow)` : 'GreenLoop Escrow Services',
+        materialName: material?.name || material?.type || 'Recovered Material',
+        amountMinor: attempt.amountMinor,
+        currency: 'INR',
+        status: attempt.paymentStatus,
+        paidAt: attempt.paidAt,
+        transactionReference: attempt.paymentStatus === 'paid' ? `UPI-GL-${attempt.attemptId.slice(-8).toUpperCase()}` : undefined,
+        createdAt: attempt.createdAt,
+        isDemo: true,
+      };
+    },
+    approveSession(providerReference) {
+      const attempt = paymentModel.byProviderReference(providerReference);
+      requireThat(attempt, 'Payment session not found.', 404);
+      requireThat(attempt.paymentStatus === 'pending', 'Payment session is no longer pending.', 409);
+      const updateAt = now();
+      const txRef = `UPI-GL-${attempt.attemptId.slice(-8).toUpperCase()}`;
+      paymentModel.update(attempt.attemptId, {
+        payment_status: 'paid',
+        updated_at: updateAt,
+        paid_at: updateAt,
+      });
+      service.afterVerification(datasetModel.load(), attempt.bookingId);
+      return {
+        ...paymentModel.byProviderReference(providerReference),
+        transactionReference: txRef,
+      };
+    },
+    cancelSession(providerReference) {
+      const attempt = paymentModel.byProviderReference(providerReference);
+      requireThat(attempt, 'Payment session not found.', 404);
+      requireThat(attempt.paymentStatus === 'pending', 'Payment session is no longer pending.', 409);
+      const updateAt = now();
+      paymentModel.update(attempt.attemptId, {
+        payment_status: 'failed',
+        updated_at: updateAt,
+      });
+      return paymentModel.byProviderReference(providerReference);
     },
     recordWebhook: processWebhook,
   };

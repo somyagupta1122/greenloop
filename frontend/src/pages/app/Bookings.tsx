@@ -50,7 +50,6 @@ export default function Bookings() {
         <div className="relative z-10 flex flex-col items-start justify-center px-5 py-6 sm:px-8 sm:py-7">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#c7d5c8]">GreenLoop Operations</p>
           <h1 className="mt-1.5 font-archivo font-bold tracking-tight text-white gl-page-title">Bookings</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-5 text-white/85 sm:text-base sm:leading-6">See which receiver slots are confirmed, waiting on capacity, or ready for a load. A booking reserves receiving space on a date.</p>
           <p className="mt-3 border border-white/20 bg-[#102118]/45 px-3 py-1.5 text-xs font-medium text-white/90 backdrop-blur-sm rounded-surface">Status: {activeBookings.length} active · {totalAvailable.toFixed(1)} t free · {totalReserved.toFixed(1)} t reserved</p>
         </div>
         <div className="relative z-10 hidden items-center justify-end px-6 lg:flex">

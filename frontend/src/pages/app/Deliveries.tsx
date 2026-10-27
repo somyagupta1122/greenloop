@@ -38,7 +38,6 @@ export default function Deliveries() {
         <div className="relative z-10 flex min-h-[205px] flex-col justify-center px-5 py-6 sm:min-h-[225px] sm:px-8">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#c7d5c8]">GreenLoop Operations</p>
           <h1 className="mt-1.5 font-archivo font-bold tracking-tight text-white gl-page-title">Where is my load?</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-5 text-white/85 sm:text-base sm:leading-6">Track confirmed material bookings from your project to the receiver, then see what was received and accepted.</p>
           <p className="mt-3 w-fit border border-white/20 bg-[#102118]/45 px-3 py-1.5 text-xs font-medium text-white/90 backdrop-blur-sm rounded-surface">Status: {readyToSend.length} ready to send · {onTheRoad.length} on the road · {delivered.length} delivered</p>
         </div>
       </section>

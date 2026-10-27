@@ -185,6 +185,7 @@
     },
     "items": {
       "explore": "Inicio",
+      "assistant": "Copiloto IA",
       "dashboard": "Panel",
       "projects": "Proyectos",
       "materials": "Inventario",
