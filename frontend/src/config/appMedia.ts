@@ -157,6 +157,10 @@ export const ambientMedia = {
     src: "/images/site/office-yard.jpg",
     alt: "Site cabins on an active construction project",
   },
+  weighbridgeTicket: {
+    src: "/images/site/weighbridge-ticket.svg",
+    alt: "Certified weighbridge intake ticket",
+  },
 } satisfies Record<string, AppMedia>;
 
 /* ------------------------------------------------------------------ */

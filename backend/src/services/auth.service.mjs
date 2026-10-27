@@ -100,6 +100,16 @@ export function createAuthService({ userModel, sessionModel, datasetModel, dataD
         const authenticated = createSession(user, body.remember === true);
         return { status: 200, body: { user: authenticated.user }, headers: { 'Set-Cookie': authenticated.cookie } };
       }
+      if (path.startsWith('/api/auth/demo-switch/') && req.method === 'GET' && !production) {
+        const target = path.split('/')[4];
+        const email = target === 'provider' ? 'provider@greenloop.demo' : target === 'receiver' ? 'receiver@greenloop.demo' : decodeURIComponent(target);
+        const row = userModel.findByEmail(email);
+        if (row) {
+          const user = withSystemRole(userModel.toProfile(row));
+          const authenticated = createSession(user, true);
+          return { status: 302, redirect: '/app', headers: { 'Set-Cookie': authenticated.cookie } };
+        }
+      }
       if (path === '/api/auth/logout' && req.method === 'POST') {
         const token = /gl_session=([a-f0-9]{64})/.exec(req.headers.cookie ?? '')?.[1];
         if (token) sessionModel.delete(digest(token));

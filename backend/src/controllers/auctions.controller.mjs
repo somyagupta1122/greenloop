@@ -13,6 +13,7 @@ export function createAuctionsController(auctionService) {
     else if(req.method==='POST'&&segments.length===4&&segments[3]==='bids')result=auctionService.bid(user,params.id,(await readJsonBody(req)).amount);
     else if(req.method==='POST'&&segments.length===4&&segments[3]==='join')result=auctionService.join(user,params.id);
     else if(req.method==='POST'&&segments.length===4&&segments[3]==='hosting-payment')result=auctionService.hostingPayment(user,params.id);
+    else if(req.method==='POST'&&segments.length===4&&segments[3]==='publish')result=auctionService.publish(user,params.id);
     else if(req.method==='POST'&&segments.length===4&&segments[3]==='negotiation')result=auctionService.negotiation(user,params.id);
     else return false;
     sendJson(res,req.method==='POST'&&segments.length===2?201:200,result);return true;

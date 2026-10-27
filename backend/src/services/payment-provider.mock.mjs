@@ -10,20 +10,32 @@ export function createMockPaymentProvider({ secret = process.env.MOCK_PAYMENT_WE
 
   const sign = event => signatureFor(webhookSecret, JSON.stringify(event));
   const schedule = (event, deliver) => {
-    const timer = setTimeout(() => { Promise.resolve(deliver(event, sign(event))).catch(error => console.error('Mock payment webhook failed.', error)); }, delayMs);
+    const timer = setTimeout(async () => {
+      try {
+        await deliver(event, sign(event));
+      } catch (error) {
+        if (!error?.message?.includes('database is not open')) {
+          console.error('Mock payment webhook failed.', error);
+        }
+      }
+    }, delayMs);
     timer.unref?.();
   };
 
   return {
     name: 'mock',
     sandbox: true,
-    createPaymentIntent({ bookingId, amountMinor, currency }) {
+    createPaymentIntent({ bookingId, amountMinor, currency, method = 'upi' }) {
       const providerReference = `mock_pay_${randomUUID()}`;
-      const query = new URLSearchParams({ reference: providerReference, booking: bookingId, amount: String(amountMinor), currency });
+      const query = new URLSearchParams({ reference: providerReference, booking: bookingId, amount: String(amountMinor), currency, method });
       return { providerReference, qrPayload: `greenloop-mock://checkout?${query.toString()}` };
     },
-    schedulePaymentResult({ providerReference, amountMinor }, deliver) {
-      schedule({ eventId: `mock_evt_${randomUUID()}`, type: outcome === 'failed' ? 'payment.failed' : 'payment.captured', providerReference, amountMinor, providerName: 'mock', occurredAt: new Date().toISOString() }, deliver);
+    schedulePaymentResult({ providerReference, amountMinor, outcome: customOutcome }, deliver) {
+      if (customOutcome === 'manual' || customOutcome === 'qr_approval') {
+        return;
+      }
+      const chosenOutcome = customOutcome || outcome;
+      schedule({ eventId: `mock_evt_${randomUUID()}`, type: chosenOutcome === 'failed' || chosenOutcome === 'payment.failed' ? 'payment.failed' : 'payment.captured', providerReference, amountMinor, providerName: 'mock', occurredAt: new Date().toISOString() }, deliver);
     },
     createPayout({ providerReference, amountMinor }, deliver) {
       const payoutReference = `mock_trf_${randomUUID()}`;

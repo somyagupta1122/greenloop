@@ -15,5 +15,12 @@ export function createDatasetController(datasetService) {
       sendJson(res, 200, { user: updated });
       return true;
     },
+    async landedCost({ req, res, user }) {
+      if (req.method !== 'POST') return false;
+      const input = await readJsonBody(req);
+      const calculation = datasetService.calculateLandedCost(input, user);
+      sendJson(res, 200, { calculation });
+      return true;
+    },
   };
 }

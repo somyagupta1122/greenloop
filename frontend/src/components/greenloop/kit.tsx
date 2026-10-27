@@ -134,7 +134,7 @@ export function MediaPanel({
   children,
   zoom = true,
 }: {
-  media: AppMedia;
+  media?: AppMedia | null;
   className?: string;
   aspect?: string;
   scrim?: string;
@@ -145,12 +145,28 @@ export function MediaPanel({
   const reduce = useReducedMotion();
   return (
     <figure className={cn("relative overflow-hidden border border-steel-200 dark:border-steel-800", aspect, className)}>
-      <img
-        src={media.src}
-        alt={media.alt}
-        loading="lazy"
-        className={cn("absolute inset-0 size-full object-cover", !reduce && zoom && "motion-safe:transition-transform motion-safe:duration-[1200ms] group-hover:scale-[1.04]")}
-      />
+      {media?.src ? (
+        <img
+          src={media.src}
+          alt={media.alt || ""}
+          loading="lazy"
+          className={cn("absolute inset-0 size-full object-cover", !reduce && zoom && "motion-safe:transition-transform motion-safe:duration-[1200ms] group-hover:scale-[1.04]")}
+        />
+      ) : (
+        <div className="absolute inset-0 size-full bg-gradient-to-br from-[#1a2e22] via-[#122018] to-[#0c1610] flex items-center justify-center">
+          <div className="pointer-events-none absolute inset-0 opacity-[0.05]" style={{ backgroundImage: "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)", backgroundSize: "20px 20px" }} />
+          <div className="flex flex-col items-center justify-center text-center p-4">
+            <div className="flex size-12 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-sm">
+              <svg className="size-6 text-white/70" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
+            </div>
+            <span className="mt-2 text-xs font-semibold uppercase tracking-wider text-white/70">No photo uploaded</span>
+          </div>
+        </div>
+      )}
       {scrim && <div className={cn("pointer-events-none absolute inset-0", scrim)} aria-hidden="true" />}
       {caption && (
         <figcaption className="absolute bottom-3 left-3 border border-white/20 bg-ink-950/70 px-2 py-1 font-mono text-xs uppercase tracking-[0.12em] text-white/85 backdrop-blur-sm rounded-surface">
@@ -526,11 +542,16 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center border-2 border-dashed border-steel-300 bg-white/50 p-12 text-center dark:border-steel-800 dark:bg-white/[0.02]", className)}>
-      <span className="flex size-10 items-center justify-center rounded-full border border-steel-300 text-steel-500 dark:border-steel-700 dark:text-steel-400" aria-hidden="true">◻</span>
-      <h3 className="mt-4 font-archivo text-lg font-bold text-ink-900 dark:text-white">{title}</h3>
-      {body && <p className="mt-1 max-w-sm text-theme-sm text-gray-500 dark:text-gray-400">{body}</p>}
-      {action && <div className="mt-5">{action}</div>}
+    <div className={cn("flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#ccd6ce] bg-gradient-to-b from-[#fbfbfa] to-[#f5f4ef] px-6 py-12 text-center shadow-xs dark:border-[#1f3727] dark:from-[#0e1913]/90 dark:to-[#08100c]/90", className)}>
+      <span className="flex size-14 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10 text-[#1e4631] shadow-xs dark:border-emerald-500/25 dark:bg-emerald-950/50 dark:text-[#00e599]" aria-hidden="true">
+        <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
+          <path d="m4.3 7.6 7.7 4.3 7.7-4.3M12 12v9" />
+        </svg>
+      </span>
+      <h3 className="mt-4 font-archivo text-xl font-bold tracking-tight text-ink-900 dark:text-white">{title}</h3>
+      {body && <p className="mt-2 max-w-md text-sm leading-relaxed text-steel-600 dark:text-steel-400">{body}</p>}
+      {action && <div className="mt-6">{action}</div>}
     </div>
   );
 }

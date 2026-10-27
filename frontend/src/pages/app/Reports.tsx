@@ -38,9 +38,6 @@ export default function Reports() {
         <div className="relative flex min-h-40 max-w-3xl flex-col justify-end px-5 py-5 text-white sm:min-h-44 sm:px-7 sm:py-6">
           <p className="eyebrow-label text-loop-300">GreenLoop intelligence</p>
           <h1 className="mt-1 font-archivo font-bold tracking-tight gl-page-title">System Analytics</h1>
-          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-white/85">
-            Six animated charts answering real questions from the live dataset. Every figure reflects current operations.
-          </p>
         </div>
       </motion.header>
 
@@ -163,14 +160,30 @@ export function KpiCard({
 }) {
   const animatedValue = useCountUp(value);
   return (
-    <section className={cn("flex min-w-0 items-center gap-3 rounded-lg border bg-white px-3 py-3 dark:bg-white/[0.02]", positive ? "border-loop-200 dark:border-loop-700/50" : "border-[#e5e1d8] dark:border-steel-800")}>
-      <span className={cn("flex size-9 shrink-0 items-center justify-center border", positive ? "border-loop-200 bg-loop-50 text-loop-800 dark:border-loop-700/50 dark:bg-loop-900/30 dark:text-loop-300" : "border-steel-200 bg-steel-50 text-ink-800 dark:border-steel-700 dark:bg-white/[0.03] dark:text-steel-300")}>
+    <section
+      className={cn(
+        "flex min-w-0 items-center gap-3.5 rounded-2xl border p-4 transition-all duration-200 hover:shadow-md",
+        positive
+          ? "border-emerald-500/30 bg-gradient-to-br from-emerald-50/70 to-emerald-100/30 shadow-xs dark:border-emerald-500/30 dark:bg-gradient-to-br dark:from-[#132a1e]/80 dark:to-[#0c1811]/90"
+          : "border-[#e4e0d6] bg-white shadow-xs dark:border-steel-800 dark:bg-[#111e16]/60"
+      )}
+    >
+      <span
+        className={cn(
+          "flex size-11 shrink-0 items-center justify-center rounded-xl border shadow-2xs",
+          positive
+            ? "border-emerald-500/30 bg-emerald-500/15 text-[#1b4e33] dark:border-emerald-400/30 dark:bg-emerald-500/20 dark:text-[#00e599]"
+            : "border-emerald-950/15 bg-[#173022]/10 text-[#1a3d29] dark:border-white/10 dark:bg-white/[0.05] dark:text-[#c4d8ca]"
+        )}
+      >
         <MetricIcon kind={icon} />
       </span>
-      <div className="min-w-0">
-        <p className="eyebrow-label truncate text-steel-500 dark:text-steel-400">{label}</p>
-        <p className="ledger-numeral mt-0.5 text-xl font-bold leading-none text-ink-900 dark:text-white">{animatedValue.toFixed(decimals)}{suffix}</p>
-        <p className="mt-1 truncate text-xs text-steel-500 dark:text-gray-400">{hint}</p>
+      <div className="min-w-0 flex-1">
+        <p className="font-archivo text-xs font-semibold uppercase tracking-wider text-steel-500 dark:text-steel-400 truncate">{label}</p>
+        <p className={cn("font-archivo text-2xl font-bold tracking-tight leading-tight mt-0.5", positive ? "text-emerald-900 dark:text-emerald-300" : "text-ink-900 dark:text-white")}>
+          {animatedValue.toFixed(decimals)}{suffix}
+        </p>
+        <p className="mt-1 truncate text-xs font-medium text-steel-500 dark:text-gray-400">{hint}</p>
       </div>
     </section>
   );

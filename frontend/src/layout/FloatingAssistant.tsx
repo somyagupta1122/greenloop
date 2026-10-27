@@ -213,9 +213,9 @@ export default function FloatingAssistant() {
       await new Promise((res) => setTimeout(res, 400));
 
       const userDemands = dataset.demands.filter(
-        (d) => (!user?.receiverId || d.receiverId === user.receiverId) && d.status !== "cancelled"
+        (d) => (!user?.receiverId || d.receiverId === user.receiverId) && d.status !== "CANCELLED"
       );
-      const activeDemands = userDemands.length > 0 ? userDemands : dataset.demands.filter((d) => d.status !== "cancelled");
+      const activeDemands = userDemands.length > 0 ? userDemands : dataset.demands.filter((d) => d.status !== "CANCELLED");
 
       let assistantMsg: AssistantMessage;
 
@@ -237,7 +237,7 @@ export default function FloatingAssistant() {
           const matches = findMatchingProviderListings(dataset, {
             materialType: demand.materialType,
             location: demand.location || userLocation,
-            requiredT: demand.requiredT,
+            quantityT: demand.requiredT,
           });
 
           if (matches.length > 0) {

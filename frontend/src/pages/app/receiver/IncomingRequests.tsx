@@ -2,7 +2,8 @@ import PageMeta from "@/components/common/PageMeta";
 import { LocationMap } from "@/components/greenloop/LocationMap";
 import WorkflowPageHeader from "@/components/greenloop/WorkflowPageHeader";
 import Button from "@/components/ui/button/Button";
-import { ambientMedia, materialMediaFor } from "@/config/appMedia";
+import { ambientMedia } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { useAuth } from "@/context/AuthContext.helpers";
 import { slotLedger, slotMatchesDemandPeriod } from "@shared/domain/capacity";
 import { InboxAltIcon } from "@/icons";
@@ -10,6 +11,7 @@ import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { formatINR, formatINRPerT } from "@/utils";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { Link } from "react-router";
 
 export default function IncomingRequests() {
   const { dataset, acceptRequestAction, rejectRequestAction, rescheduleRequestAction } = useGreenLoopStore();
@@ -20,7 +22,8 @@ export default function IncomingRequests() {
     ((booking.status === "hold") || (booking.status === "confirmed" && !booking.receiverAcceptedAt && !booking.loadRef && !dataset.verifications.some((item) => item.bookingId === booking.id))));
 
   const [reschedulingId, setReschedulingId] = useState<string | null>(null);
-  const [selectedSlotId, setSelectedSlotId] = useState<string>("");
+  const [selectedDate, setSelectedDate] = useState<string>("");
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
 
   return (
     <div className="relative min-h-screen pb-24">
@@ -90,12 +93,13 @@ export default function IncomingRequests() {
                 >
                   <div className="gl-card-pad">
                     <div className="grid gap-card md:grid-cols-[10rem_1fr]">
-                      <img
-                        src={materialMediaFor(material?.type ?? "concrete").src}
-                        alt=""
-                        loading="lazy"
-                        className="h-28 w-full rounded-md border border-steel-200 object-cover md:h-full md:min-h-28 dark:border-steel-800"
-                      />
+                      <div className="h-28 w-full overflow-hidden rounded-md border border-steel-200 md:h-full md:min-h-28 dark:border-steel-800">
+                        <MaterialCoverImage
+                          material={material ?? { id: booking.materialId }}
+                          alt=""
+                          className="size-full object-cover"
+                        />
+                      </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-3">
                           <span className="shrink-0 rounded-sm bg-signal-50 px-2.5 py-1 font-mono text-xs font-medium uppercase tracking-[0.06em] text-signal-700 dark:bg-signal-500/15 dark:text-signal-300">
@@ -143,42 +147,99 @@ export default function IncomingRequests() {
 
                     <div className="mt-6 flex flex-col gap-3 border-t border-steel-100 pt-5 md:mt-0 md:border-t-0 dark:border-steel-800/60">
                       {isRescheduling ? (
-                        <div className="flex flex-col gap-3">
-                          <select
-                            className="block w-full rounded-sm border-steel-300 text-sm shadow-sm focus:border-loop-500 focus:ring-loop-500 dark:border-steel-700 dark:bg-black dark:text-white"
-                            value={selectedSlotId}
-                            onChange={e => setSelectedSlotId(e.target.value)}
-                          >
-                            <option value="" disabled>Select alternative slot</option>
-                            {alternativeSlots.map(s => {
-                              const l = slotLedger(dataset, s.id);
-                              return (
-                                <option key={s.id} value={s.id}>{s.date} ({l?.available.toFixed(1)}t free)</option>
-                              );
-                            })}
-                          </select>
-                          <Button size="sm" disabled={!selectedSlotId} onClick={async () => {
-                            if (!await rescheduleRequestAction(booking.id, selectedSlotId)) return;
-                            setReschedulingId(null);
-                          }}>
-                            Confirm new date
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => setReschedulingId(null)}>
-                            Cancel
-                          </Button>
+                        <div className="flex flex-col gap-3 rounded-lg border border-steel-200 bg-steel-50/70 p-4 dark:border-steel-700 dark:bg-steel-900/40">
+                          <div>
+                            <label htmlFor={`date-input-${booking.id}`} className="block text-xs font-semibold text-steel-700 dark:text-steel-300">
+                              Proposed Delivery Date
+                            </label>
+                            <input
+                              id={`date-input-${booking.id}`}
+                              type="date"
+                              min={new Date().toISOString().slice(0, 10)}
+                              value={selectedDate}
+                              onChange={e => { setSelectedDate(e.target.value); setRescheduleError(null); }}
+                              className="mt-1 block w-full rounded-md border border-steel-300 bg-white px-3 py-2 text-sm text-ink-900 shadow-sm focus:border-loop-500 focus:ring-loop-500 dark:border-steel-700 dark:bg-black dark:text-white"
+                            />
+                          </div>
+
+                          {alternativeSlots.length > 0 && (
+                            <div>
+                              <p className="text-xs text-steel-500 dark:text-steel-400">Or quick-pick from existing open slots:</p>
+                              <div className="mt-1 flex flex-wrap gap-1.5">
+                                {alternativeSlots.map(s => {
+                                  const l = slotLedger(dataset, s.id);
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={s.id}
+                                      onClick={() => { setSelectedDate(s.date); setRescheduleError(null); }}
+                                      className={`rounded border px-2 py-1 text-xs font-medium transition ${selectedDate === s.date ? "border-loop-600 bg-loop-50 text-loop-800 dark:border-loop-400 dark:bg-loop-900/30 dark:text-loop-200" : "border-steel-200 bg-white text-steel-700 hover:border-steel-400 dark:border-steel-700 dark:bg-steel-800 dark:text-steel-300"}`}
+                                    >
+                                      {s.date} ({l?.available.toFixed(1)}t free)
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {rescheduleError && (
+                            <p role="alert" className="text-xs font-semibold text-error-600 dark:text-error-400">{rescheduleError}</p>
+                          )}
+
+                          <div className="flex items-center gap-2">
+                            <Button size="sm" disabled={!selectedDate} onClick={async () => {
+                              setRescheduleError(null);
+                              const success = await rescheduleRequestAction(booking.id, selectedDate);
+                              if (success) {
+                                setReschedulingId(null);
+                                setSelectedDate("");
+                              } else {
+                                setRescheduleError("Capacity unavailable on this date or outside request period.");
+                              }
+                            }}>
+                              Save New Date
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => { setReschedulingId(null); setRescheduleError(null); }}>
+                              Cancel
+                            </Button>
+                          </div>
                         </div>
                       ) : (
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+                        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-end">
                           {booking.receiverAcceptedAt ? (
-                            <p className="text-sm font-medium text-steel-600 dark:text-gray-400">Offer accepted. Waiting on capacity.</p>
+                            <span className="text-xs font-semibold uppercase tracking-wider text-loop-700 dark:text-loop-300">
+                              ✓ Availability Confirmed
+                            </span>
                           ) : (
-                            <Button size="sm" disabled={booking.status === "hold" && confirmableT <= 0} onClick={() => acceptRequestAction(booking.id, booking.status === "hold" && confirmableT < booking.tonnesT ? confirmableT : undefined)}>
-                              {booking.status === "confirmed" ? "Confirm request" : booking.status === "hold" && confirmableT < booking.tonnesT ? `Confirm ${confirmableT.toFixed(1)} t` : "Confirm request"}
+                            <Button
+                              size="sm"
+                              disabled={booking.status === "hold" && confirmableT <= 0}
+                              onClick={() => acceptRequestAction(booking.id, booking.status === "hold" && confirmableT < booking.tonnesT ? confirmableT : undefined)}
+                            >
+                              {booking.status === "confirmed" ? "Confirm Availability" : booking.status === "hold" && confirmableT < booking.tonnesT ? `Confirm Availability (${confirmableT.toFixed(1)} t)` : "Confirm Availability"}
                             </Button>
                           )}
-                          {booking.status === "hold" && <Button size="sm" variant="outline" disabled={alternativeSlots.length === 0} onClick={() => setReschedulingId(booking.id)}>
-                            Propose another date
-                          </Button>}
+
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setReschedulingId(booking.id);
+                              setSelectedDate(slot?.date ?? new Date().toISOString().slice(0, 10));
+                              setRescheduleError(null);
+                            }}
+                          >
+                            Choose Another Date
+                          </Button>
+
+                          <Link
+                            to={booking.offerId ? `/app/negotiations/${booking.offerId}` : `/app/orders/${booking.id}`}
+                            className="inline-flex min-h-9 items-center justify-center rounded-xl border border-steel-200 bg-white px-3.5 text-sm font-semibold text-steel-700 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-steel-800 dark:text-steel-200 dark:hover:bg-steel-700"
+                          >
+                            Discuss Delivery
+                          </Link>
+
                           <Button size="sm" variant="outline" onClick={() => rejectRequestAction(booking.id)}>
                             Decline
                           </Button>

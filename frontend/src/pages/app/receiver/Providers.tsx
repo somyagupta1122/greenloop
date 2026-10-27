@@ -3,24 +3,28 @@ import MatchDetailsPanel from "@/components/greenloop/MatchDetailsPanel";
 import AuctionsBoard from "@/components/auctions/AuctionsBoard";
 import SearchFilterBar from "@/components/greenloop/SearchFilterBar";
 import StatusBadge from "@/components/greenloop/StatusBadge";
-import { materialMediaFor, ambientMedia } from "@/config/appMedia";
+import { ambientMedia } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { useAuth } from "@/context/AuthContext.helpers";
+import DirectMaterialRequest from "@/components/greenloop/DirectMaterialRequest";
+import MaterialPassportDrawer from "@/components/greenloop/MaterialPassportDrawer";
 import { contextualMatch } from "@shared/domain/capacity";
-import type { MaterialCondition, MaterialTypeKey } from "@shared/domain/types";
+import type { AllocationCandidate, MaterialCondition, MaterialPassport, MaterialTypeKey, Project, ProviderMaterialListing } from "@shared/domain/types";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
-import { formatDate, formatINRPerT, materialTypeLabel } from "@/utils";
+import { formatINRPerT, materialTypeLabel } from "@/utils";
 import { motion, useReducedMotion } from "motion/react";
-import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 const types: MaterialTypeKey[] = ["concrete", "brick", "steel", "timber", "plasterboard", "glass"];
 const conditions: MaterialCondition[] = ["good", "fair", "poor"];
 
-type SortKey = "newest" | "quantity" | "price-asc" | "price-desc";
+type SortKey = "best-match" | "newest" | "quantity" | "price-asc" | "price-desc";
 type ViewMode = "grid" | "list";
 
 const SORT_OPTIONS: { id: SortKey; label: string }[] = [
+  { id: "best-match", label: "Best match (recommended)" },
   { id: "newest", label: "Newest" },
   { id: "quantity", label: "Largest quantity" },
   { id: "price-asc", label: "Price: low to high" },
@@ -37,26 +41,6 @@ function stockStatus(listing: { availableT: number; availableFrom?: string }): {
     : { label: "Ready now", tone: "green" };
 }
 
-function StockPill({ label, tone }: { label: string; tone: "green" | "amber" }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#22301f] shadow-[0_2px_10px_rgba(10,25,14,0.18)] backdrop-blur-sm">
-      <span aria-hidden="true" className={`size-2 rounded-full ${tone === "green" ? "bg-[#2fae5e]" : "bg-[#e0a83c]"}`} />
-      {label}
-    </span>
-  );
-}
-
-function OrgBadge({ name }: { name: string }) {
-  return (
-    <span className="inline-flex max-w-[85%] items-center gap-1.5 rounded-md border border-white/25 bg-[#0d1f12]/75 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="size-3.5 shrink-0 text-[#8fe0a4]">
-        <path d="M3 21h18M5 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M15 9h3a1 1 0 0 1 1 1v11" strokeLinecap="round" />
-        <path d="M8 8h4M8 12h4M8 16h4" strokeLinecap="round" />
-      </svg>
-      <span className="truncate">{name}</span>
-    </span>
-  );
-}
 
 function StatIcon({ kind }: { kind: "providers" | "records" | "tonnes" }) {
   const paths = {
@@ -77,19 +61,113 @@ export default function Providers() {
   const { user } = useAuth();
   const receiverId = user?.receiverId ?? "";
   const reduceMotion = useReducedMotion();
-  const [activeTab, setActiveTab] = useState<"providers" | "sent" | "received" | "auctions">("providers");
-  const [type, setType] = useState("");
+  const [searchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab");
+  const initialTab: "providers" | "sent" | "received" | "auctions" =
+    rawTab === "sent" || rawTab === "received" || rawTab === "auctions" ? rawTab : "providers";
+  const [activeTab, setActiveTab] = useState<"providers" | "sent" | "received" | "auctions">(initialTab);
+
+  const [type, setType] = useState<string>((searchParams.get("materialType") as string) || "");
   const [location, setLocation] = useState("");
   const [materialSearch, setMaterialSearch] = useState("");
-  const [minimumQuantity, setMinimumQuantity] = useState("");
+  const [minimumQuantity, setMinimumQuantity] = useState(searchParams.get("quantityT") || "");
   const [maximumQuantity, setMaximumQuantity] = useState("");
   const [minimumPrice, setMinimumPrice] = useState("");
-  const [maximumPrice, setMaximumPrice] = useState("");
-  const [availableBy, setAvailableBy] = useState("");
-  const [condition, setCondition] = useState("");
-  const [sortBy, setSortBy] = useState<SortKey>("newest");
+  const [maximumPrice, setMaximumPrice] = useState(searchParams.get("budgetPerT") || "");
+  const [availableBy, setAvailableBy] = useState(searchParams.get("neededBy") || "");
+  const [condition, setCondition] = useState(searchParams.get("condition") || "");
+  const [verificationFilter, setVerificationFilter] = useState("");
+  const [sortBy, setSortBy] = useState<SortKey>("best-match");
   const [view, setView] = useState<ViewMode>("grid");
+  const [distanceTier, setDistanceTier] = useState<string>(searchParams.get("maxDistance") || "");
+
+  // Synchronize filter state when query parameters change (e.g. from Demand, Details, Dashboard)
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam && ["providers", "sent", "received", "auctions"].includes(tabParam)) {
+      setActiveTab(tabParam as "providers" | "sent" | "received" | "auctions");
+    }
+    const matTypeParam = searchParams.get("materialType");
+    if (matTypeParam !== null) setType(matTypeParam);
+    const qtyParam = searchParams.get("quantityT");
+    if (qtyParam !== null) setMinimumQuantity(qtyParam);
+    const budgetParam = searchParams.get("budgetPerT");
+    if (budgetParam !== null) setMaximumPrice(budgetParam);
+    const conditionParam = searchParams.get("condition");
+    if (conditionParam !== null) setCondition(conditionParam);
+    const dateParam = searchParams.get("neededBy");
+    if (dateParam !== null) setAvailableBy(dateParam);
+    const maxDistParam = searchParams.get("maxDistance");
+    if (maxDistParam !== null) setDistanceTier(maxDistParam);
+  }, [searchParams]);
+  const [selectedListingForRequest, setSelectedListingForRequest] = useState<ProviderMaterialListing | null>(null);
+  const [activePassportListing, setActivePassportListing] = useState<ProviderMaterialListing | null>(null);
   const listings = useMemo(() => dataset.providerListings ?? [], [dataset.providerListings]);
+
+  // Sync with ?passport= query param if present
+  useEffect(() => {
+    const passportParam = searchParams.get("passport");
+    if (passportParam && listings.length > 0) {
+      const match = listings.find((l) => l.materialId === passportParam);
+      if (match && (!activePassportListing || activePassportListing.materialId !== match.materialId)) {
+        setActivePassportListing(match);
+      }
+    }
+  }, [searchParams, listings, activePassportListing]);
+
+  const activePassportMaterial = useMemo<MaterialPassport | null>(() => {
+    if (!activePassportListing) return null;
+    const existing = dataset.materials?.find((m) => m.id === activePassportListing.materialId);
+    if (existing) {
+      return {
+        ...existing,
+        pricePerT: activePassportListing.pricePerT ?? existing.pricePerT,
+        quantityT: activePassportListing.quantityT || existing.quantityT,
+        availableFrom: activePassportListing.availableFrom ?? existing.availableFrom,
+        verificationStatus: activePassportListing.verificationStatus ?? existing.verificationStatus,
+      };
+    }
+    return {
+      id: activePassportListing.materialId,
+      projectId: activePassportListing.projectId,
+      type: activePassportListing.materialType,
+      quantityT: activePassportListing.quantityT || activePassportListing.availableT,
+      quantityRangeT: activePassportListing.quantityRangeT || [
+        activePassportListing.availableT * 0.9,
+        activePassportListing.availableT * 1.1,
+      ],
+      condition: activePassportListing.condition,
+      grade: activePassportListing.grade,
+      surveyedAt: new Date().toISOString(),
+      status: (activePassportListing.verificationStatus === "verified" ? "verified" : "available") as any,
+      confidence: activePassportListing.confidence ?? 0.95,
+      surveyNotes: activePassportListing.surveyNotes,
+      evidence: activePassportListing.evidence || [],
+      pricePerT: activePassportListing.pricePerT,
+      availableFrom: activePassportListing.availableFrom,
+      geo: activePassportListing.geo,
+      listingStatus: activePassportListing.listingStatus || "published",
+      name: activePassportListing.name,
+      dimensions: activePassportListing.dimensions,
+      provenance: activePassportListing.provenance,
+      verificationStatus: activePassportListing.verificationStatus || "verified",
+    };
+  }, [activePassportListing, dataset.materials]);
+
+  const activePassportProject = useMemo<Project | undefined>(() => {
+    if (!activePassportListing) return undefined;
+    const existing = dataset.projects?.find((p) => p.id === activePassportListing.projectId);
+    if (existing) return existing;
+    return {
+      id: activePassportListing.projectId || "P-ref",
+      name: activePassportListing.projectName || "Project 1",
+      location: activePassportListing.projectLocation || activePassportListing.location || "Delhi",
+      status: "active" as any,
+      surveyedAt: new Date().toISOString(),
+      lastActivityAt: new Date().toISOString(),
+    };
+  }, [activePassportListing, dataset.projects]);
+
   const providers = useMemo(() => [...new Set(listings.map((listing) => listing.organization))], [listings]);
   const invalidQuantityValue = [minimumQuantity, maximumQuantity].some((value) => value !== "" && Number(value) < 0);
   const invalidPriceValue = [minimumPrice, maximumPrice].some((value) => value !== "" && Number(value) < 0);
@@ -103,39 +181,115 @@ export default function Providers() {
   const filteredListings = useMemo(() => listings.filter((listing) => {
     const locationQuery = location.trim().toLowerCase();
     const materialQuery = materialSearch.trim().toLowerCase();
+    const matchesDistanceTier = !distanceTier
+      ? true
+      : distanceTier === "25"
+        ? (listing.location.toLowerCase().includes("pune") || listing.projectLocation.toLowerCase().includes("pune") || listing.location.toLowerCase().includes("chakan"))
+        : distanceTier === "50"
+          ? (listing.location.toLowerCase().includes("pune") || listing.location.toLowerCase().includes("mumbai") || listing.location.toLowerCase().includes("chakan") || listing.location.toLowerCase().includes("panvel"))
+          : true;
     return (!type || listing.materialType === type)
       && (!materialQuery || `${listing.materialType} ${listing.grade}`.toLowerCase().includes(materialQuery))
       && (!locationQuery || `${listing.location} ${listing.projectLocation}`.toLowerCase().includes(locationQuery))
+      && matchesDistanceTier
       && (invalidQuantityValue || invalidQuantityRange || !minimumQuantity || listing.availableT >= Number(minimumQuantity))
       && (invalidQuantityValue || invalidQuantityRange || !maximumQuantity || listing.availableT <= Number(maximumQuantity))
       && (invalidPriceValue || invalidPriceRange || !minimumPrice || listing.pricePerT !== undefined && listing.pricePerT >= Number(minimumPrice))
       && (invalidPriceValue || invalidPriceRange || !maximumPrice || listing.pricePerT !== undefined && listing.pricePerT <= Number(maximumPrice))
       && (!availableBy || !listing.availableFrom || listing.availableFrom <= availableBy)
-      && (!condition || listing.condition === condition);
-  }), [listings, type, materialSearch, location, minimumQuantity, maximumQuantity, minimumPrice, maximumPrice, availableBy, condition, invalidQuantityValue, invalidPriceValue, invalidQuantityRange, invalidPriceRange]);
+      && (!condition || listing.condition === condition)
+      && (!verificationFilter || (verificationFilter === "verified" ? listing.verificationStatus === "verified" : verificationFilter === "evidence" ? Boolean(listing.evidence && listing.evidence.length > 0) : true));
+  }), [listings, type, materialSearch, location, distanceTier, minimumQuantity, maximumQuantity, minimumPrice, maximumPrice, availableBy, condition, verificationFilter, invalidQuantityValue, invalidPriceValue, invalidQuantityRange, invalidPriceRange]);
+  const currentReceiver = useMemo(() => {
+    return dataset.receivers?.find((r) => r.id === receiverId) || {
+      id: receiverId || "R-default",
+      name: user?.organization || user?.name || "Apex Receiver Facility",
+      location: user?.location || "Pune",
+      dailyIntakeT: 100,
+      currentStockT: 20,
+      acceptedTypes: types,
+      distanceKm: 25,
+      distanceKnown: true,
+    };
+  }, [dataset.receivers, receiverId, user]);
+
+  // Automatic background contextual match scoring for all candidate provider materials
+  const receiverContextMatches = useMemo(() => {
+    const candidates = contextualMatch(
+      dataset,
+      { receiverId: currentReceiver.id },
+      {
+        materialType: type ? (type as MaterialTypeKey) : undefined,
+        requiredQuantityT: minimumQuantity ? Number(minimumQuantity) : undefined,
+        maximumBudget: maximumPrice ? Number(maximumPrice) : undefined,
+        requiredCondition: condition ? (condition as MaterialCondition) : undefined,
+        neededBy: availableBy || undefined,
+        maxDistanceKm: distanceTier ? Number(distanceTier) : undefined,
+        requireVerifiedPassport: verificationFilter === "verified",
+        requireEvidence: verificationFilter === "evidence",
+      }
+    );
+    const map = new Map<string, AllocationCandidate>();
+    for (const c of candidates) {
+      if (c.materialId) {
+        map.set(c.materialId, c);
+      }
+    }
+    return map;
+  }, [dataset, currentReceiver, type, minimumQuantity, maximumPrice, condition, availableBy, distanceTier, verificationFilter]);
+
   const sortedListings = useMemo(() => [...filteredListings].sort((a, b) => {
     const placement = Number(Boolean(b.sponsored)) - Number(Boolean(a.sponsored)) || Number(Boolean(b.premium)) - Number(Boolean(a.premium));
+
+    if (sortBy === "best-match") {
+      const matchA = receiverContextMatches.get(a.materialId);
+      const matchB = receiverContextMatches.get(b.materialId);
+
+      // Mandatory eligibility checks: Ineligible materials never outrank eligible options
+      const isEligibleA = matchA ? matchA.isEligible : (a.availableT > 0 && a.listingStatus !== "paused" && a.listingStatus !== "archived");
+      const isEligibleB = matchB ? matchB.isEligible : (b.availableT > 0 && b.listingStatus !== "paused" && b.listingStatus !== "archived");
+
+      if (isEligibleA !== isEligibleB) {
+        return isEligibleA ? -1 : 1;
+      }
+
+      // Rank by calculated suitability score
+      const scoreA = matchA?.score ?? (a.verificationStatus === "verified" ? 0.8 : 0.6);
+      const scoreB = matchB?.score ?? (b.verificationStatus === "verified" ? 0.8 : 0.6);
+
+      if (Math.abs(scoreB - scoreA) > 0.005) {
+        return scoreB - scoreA;
+      }
+
+      // Distance / transit proximity tie-break
+      if (matchA && matchB && matchA.distanceKm !== matchB.distanceKm) {
+        return matchA.distanceKm - matchB.distanceKm;
+      }
+
+      // Verified evidence badge tie-break
+      const verifiedDiff = (b.verificationStatus === "verified" ? 1 : 0) - (a.verificationStatus === "verified" ? 1 : 0);
+      if (verifiedDiff !== 0) return verifiedDiff;
+
+      // Ready now before Coming soon
+      const readyDiff = (a.availableFrom ? 0 : 1) - (b.availableFrom ? 0 : 1);
+      if (readyDiff !== 0) return readyDiff;
+
+      return placement || b.availableT - a.availableT || a.materialId.localeCompare(b.materialId);
+    }
+
     if (sortBy === "quantity") return b.availableT - a.availableT || placement || a.materialId.localeCompare(b.materialId);
     if (sortBy === "price-asc") return (a.pricePerT ?? Number.POSITIVE_INFINITY) - (b.pricePerT ?? Number.POSITIVE_INFINITY) || placement || a.materialId.localeCompare(b.materialId);
     if (sortBy === "price-desc") return (b.pricePerT ?? -1) - (a.pricePerT ?? -1) || placement || a.materialId.localeCompare(b.materialId);
+
     const av = a.availableFrom ?? "";
     const bv = b.availableFrom ?? "";
     if (av !== bv) return av.localeCompare(bv);
     return placement || b.materialId.localeCompare(a.materialId);
-  }), [filteredListings, sortBy]);
+  }), [filteredListings, sortBy, receiverContextMatches]);
 
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const listing of listings) counts.set(listing.materialType, (counts.get(listing.materialType) ?? 0) + 1);
-    return counts;
-  }, [listings]);
-  const categories = useMemo(() => (
-    [...types, ...[...categoryCounts.keys()].filter((item) => !types.includes(item as MaterialTypeKey))]
-      .filter((item) => categoryCounts.get(item))
-  ), [categoryCounts]);
   const totalAvailableT = useMemo(() => listings.reduce((sum, listing) => sum + listing.availableT, 0), [listings]);
 
-  const activeFilterCount = [type, location, minimumQuantity, maximumQuantity, minimumPrice, maximumPrice, availableBy, condition].filter(Boolean).length;
+  const activeFilterCount = [type, location, minimumQuantity, maximumQuantity, minimumPrice, maximumPrice, availableBy, condition, verificationFilter].filter(Boolean).length;
 
   const myRequests = useMemo(() => dataset.demands?.filter((d) => d.receiverId === receiverId && d.targetProviderId) ?? [], [dataset.demands, receiverId]);
   const filteredMyRequests = useMemo(() => myRequests.filter((d) => {
@@ -147,6 +301,15 @@ export default function Providers() {
       && (!maximumPrice || (d.budgetPerT !== undefined && d.budgetPerT <= Number(maximumPrice)))
       && (!availableBy || !d.period || d.period <= availableBy);
   }), [myRequests, type, location, minimumQuantity, maximumPrice, availableBy, dataset.providerListings]);
+
+  const sortedMyRequests = useMemo(() => {
+    return [...filteredMyRequests].sort((a, b) => {
+      const statusOrder: Record<string, number> = { OPEN: 0, PARTIALLY_COVERED: 1, FULFILLED: 2, CANCELLED: 3 };
+      const orderDiff = (statusOrder[a.status] ?? 2) - (statusOrder[b.status] ?? 2);
+      if (orderDiff !== 0) return orderDiff;
+      return (b.requiredT || 0) - (a.requiredT || 0);
+    });
+  }, [filteredMyRequests]);
 
   const myOffers = useMemo(() => dataset.offers?.filter((o) => {
     if (o.auctionId) return false;
@@ -162,7 +325,24 @@ export default function Providers() {
       && (!locationQuery || `${demand.location} ${provider?.organization}`.toLowerCase().includes(locationQuery))
       && (!minimumQuantity || o.offeredQuantityT >= Number(minimumQuantity))
       && (!maximumPrice || (o.pricePerT !== undefined && o.pricePerT <= Number(maximumPrice)));
-  }), [myOffers, dataset.demands, dataset.providerListings, type, location, minimumQuantity, maximumPrice]);
+  }), [myOffers, dataset.demands, type, location, minimumQuantity, maximumPrice, dataset.providerListings]);
+
+  const sortedMyOffers = useMemo(() => {
+    return [...filteredMyOffers].sort((a, b) => {
+      const demandA = dataset.demands?.find((d) => d.id === a.demandId);
+      const demandB = dataset.demands?.find((d) => d.id === b.demandId);
+      const candA = demandA ? contextualMatch(dataset, { demandId: demandA.id, offerId: a.id })[0] : undefined;
+      const candB = demandB ? contextualMatch(dataset, { demandId: demandB.id, offerId: b.id })[0] : undefined;
+
+      const eligA = candA?.isEligible ?? true;
+      const eligB = candB?.isEligible ?? true;
+      if (eligA !== eligB) return eligA ? -1 : 1;
+
+      const scoreA = candA?.score ?? 0;
+      const scoreB = candB?.score ?? 0;
+      return scoreB - scoreA;
+    });
+  }, [filteredMyOffers, dataset]);
 
   return (
     <div className="pb-16">
@@ -191,7 +371,6 @@ export default function Providers() {
             <h1 id="provider-directory-title" className="mt-4 font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-[3.5rem]">
               Provider <span className="text-[#6ee584]">Directory</span>
             </h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-white/85 sm:text-base sm:leading-7">Browse real, available material records. Provider contact details stay private until a transaction is accepted.</p>
 
             <dl className="mt-6 flex flex-wrap items-center gap-x-8 gap-y-4">
               {([
@@ -217,7 +396,8 @@ export default function Providers() {
       {/* ---------------------------------------------------------- */}
       {/* Search, filters, sort, view toggle                          */}
       {/* ---------------------------------------------------------- */}
-      <div className="mx-auto max-w-app px-4 pt-6 sm:px-card xl:px-section">
+      <div className={`mx-auto max-w-app px-4 pt-6 sm:px-card xl:px-section transition-all duration-300 ${activePassportListing ? "lg:pe-[520px] xl:pe-[540px]" : ""}`}>
+
         {activeTab === "providers" && (
           <SearchFilterBar
             searchValue={materialSearch}
@@ -235,6 +415,7 @@ export default function Providers() {
               setMaximumPrice("");
               setAvailableBy("");
               setCondition("");
+              setVerificationFilter("");
             }}
             resultLabel={t("providerDirectory.resultCount", { shown: filteredListings.length, total: listings.length })}
             filters={
@@ -268,6 +449,14 @@ export default function Providers() {
                   <select value={condition} onChange={(event) => setCondition(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-steel-300 bg-white px-3 text-sm dark:border-steel-700 dark:bg-[#17251d] dark:text-white">
                     <option value="">{t("providerDirectory.anyCondition")}</option>
                     {conditions.map((item) => <option key={item} value={item}>{t(`recordCrud.${item}`)}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs font-medium text-steel-600 dark:text-gray-300">
+                  Verification &amp; Trust
+                  <select value={verificationFilter} onChange={(event) => setVerificationFilter(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-steel-300 bg-white px-3 text-sm dark:border-steel-700 dark:bg-[#17251d] dark:text-white">
+                    <option value="">All Verification States</option>
+                    <option value="verified">Certified Verified Only</option>
+                    <option value="evidence">Evidence Attached on File</option>
                   </select>
                 </label>
                 {(invalidQuantityValue || invalidQuantityRange) && <p id="quantity-range-error" role="alert" className="text-xs text-error-500 sm:col-span-2">{t(invalidQuantityValue ? "providerDirectory.negativeQuantity" : "providerDirectory.invalidQuantityRange")}</p>}
@@ -313,49 +502,12 @@ export default function Providers() {
         {/* ------------------------------------------------------ */}
         {/* Tabs — All Providers / Requests Sent / Offers Received  */}
         {/* ------------------------------------------------------ */}
-        <div className="mb-4 flex gap-1 rounded-full border border-[#e5e2da] bg-[#f7f6f0] p-1 shadow-sm dark:border-steel-800 dark:bg-[#1a2b21] sm:w-max">
+        <div className="mb-4 flex flex-wrap gap-1 rounded-full border border-[#e5e2da] bg-[#f7f6f0] p-1 shadow-sm dark:border-steel-800 dark:bg-[#1a2b21] sm:w-max">
           <button type="button" onClick={() => setActiveTab("providers")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "providers" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c]" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>All Providers</button>
           <button type="button" onClick={() => setActiveTab("sent")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "sent" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c]" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Requests Sent</button>
           <button type="button" onClick={() => setActiveTab("received")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "received" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c] dark:text-white" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Offers Received</button>
           <button type="button" onClick={() => setActiveTab("auctions")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "auctions" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c] dark:text-white" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>{t("auctions.tab")}</button>
         </div>
-
-        {/* ------------------------------------------------------ */}
-        {/* Category pills (All Providers tab)                      */}
-        {/* ------------------------------------------------------ */}
-        {activeTab === "providers" && (
-          <div className="mb-5 flex items-center gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              aria-pressed={!type && !materialSearch}
-              onClick={() => { setType(""); setMaterialSearch(""); }}
-              className={`flex shrink-0 items-center gap-2 rounded-full border py-1.5 pe-3.5 ps-1.5 text-sm font-semibold transition-all duration-200 hover:-translate-y-px ${!type && !materialSearch ? "border-[#315b3c] bg-[#0f2d1c] text-white shadow-[0_4px_12px_rgba(15,45,28,0.28)] dark:border-[#527e5c] dark:bg-[#2c4233]" : "border-[#e3e3d9] bg-white/85 text-[#4f5b51] hover:border-[#b9c8ba] hover:bg-[#f1f5ef] hover:text-[#315c3d] dark:border-steel-700 dark:bg-[#17251d] dark:text-gray-300 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}
-            >
-              <span aria-hidden="true" className={`flex size-7 items-center justify-center rounded-full ${!type && !materialSearch ? "bg-[#2c4a38] text-[#8fe0a4]" : "bg-[#eaf2ea] text-[#487454] dark:bg-[#284233] dark:text-[#b6d1bd]"}`}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="size-4"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" /></svg>
-              </span>
-              All Providers
-              <span className={`ledger-numeral rounded-full px-1.5 text-xs ${!type && !materialSearch ? "bg-white/15 text-[#cfe6d3]" : "bg-[#eef2ec] text-[#5c6a5f] dark:bg-white/10 dark:text-gray-300"}`}>{listings.length}</span>
-            </button>
-            {categories.map((item) => {
-              const media = materialMediaFor(item);
-              const active = type === item;
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => { const next = active ? "" : item; setType(next); setMaterialSearch(next); }}
-                  className={`flex shrink-0 items-center gap-2 rounded-full border py-1.5 pe-3.5 ps-1.5 text-sm font-semibold transition-all duration-200 hover:-translate-y-px ${active ? "border-[#315b3c] bg-[#0f2d1c] text-white shadow-[0_4px_12px_rgba(15,45,28,0.28)] dark:border-[#527e5c] dark:bg-[#2c4233]" : "border-[#e3e3d9] bg-white/85 text-[#4f5b51] hover:border-[#b9c8ba] hover:bg-[#f1f5ef] hover:text-[#315c3d] dark:border-steel-700 dark:bg-[#17251d] dark:text-gray-300 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}
-                >
-                  <img src={media.src} alt="" loading="lazy" aria-hidden="true" className="size-7 rounded-full border border-white/60 object-cover shadow-sm dark:border-white/20" />
-                  {materialTypeLabel(item)}
-                  <span className={`ledger-numeral rounded-full px-1.5 text-xs ${active ? "bg-white/15 text-[#cfe6d3]" : "bg-[#eef2ec] text-[#5c6a5f] dark:bg-white/10 dark:text-gray-300"}`}>{categoryCounts.get(item) ?? 0}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
 
         {/* ------------------------------------------------------ */}
         {/* All Providers — grid / list                             */}
@@ -364,69 +516,176 @@ export default function Providers() {
           sortedListings.length ? (
             <motion.section
               aria-label="Available provider materials"
-              className={view === "grid" ? "grid gap-5 md:grid-cols-2 xl:grid-cols-3" : "flex flex-col gap-4"}
+              className={
+                view === "grid"
+                  ? `grid gap-4 sm:gap-5 ${
+                      activePassportListing
+                        ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"
+                        : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4"
+                    }`
+                  : "flex flex-col gap-4"
+              }
               initial={reduceMotion ? false : "hidden"}
               animate="show"
               variants={{ hidden: {}, show: { transition: { staggerChildren: 0.05 } } }}
             >
               {sortedListings.map((listing) => {
-                const media = materialMediaFor(listing.materialType);
                 const stock = stockStatus(listing);
-                const price = listing.pricePerT !== undefined ? formatINRPerT(listing.pricePerT) : "On request";
-                const available = listing.availableFrom ? formatDate(listing.availableFrom) : "Ready now";
-                const facts = (
-                  <>
-                    <div><p className="text-xs text-steel-500 dark:text-gray-400">Condition</p><p className="mt-0.5 text-sm font-semibold capitalize text-ink-900 dark:text-white">{listing.condition}</p></div>
-                    <div><p className="text-xs text-steel-500 dark:text-gray-400">Availability</p><p className="mt-0.5 text-sm font-semibold text-ink-900 dark:text-white">{available}</p></div>
-                    <div><p className="text-xs text-steel-500 dark:text-gray-400">Price</p><p className="mt-0.5 text-sm font-semibold text-ink-900 dark:text-white">{price}</p></div>
-                  </>
-                );
-                const cta = (
-                  <Link
-                    to={`/app/receiver/providers/${listing.materialId}`}
-                    className="mt-auto inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#12291a] px-4 text-sm font-semibold text-white shadow-[0_6px_16px_rgba(18,41,26,0.22)] transition-all duration-300 hover:-translate-y-0.5 hover:bg-[#1c3d27] hover:shadow-[0_10px_22px_rgba(18,41,26,0.3)] dark:bg-[#315b3c] dark:hover:bg-[#3c6d49]"
-                  >
-                    View material details
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 transition-transform duration-300 group-hover/card:translate-x-1"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
-                  </Link>
+                const isSelected = activePassportListing?.materialId === listing.materialId;
+                const isVerified = listing.verificationStatus === "verified";
+                const isRejected = listing.verificationStatus === "rejected";
+                const matchCandidate = receiverContextMatches.get(listing.materialId);
+                const isEligible = matchCandidate ? matchCandidate.isEligible : (listing.availableT > 0 && listing.listingStatus !== "paused" && listing.listingStatus !== "archived");
+                const isBestMatch = sortBy === "best-match" && isEligible && (
+                  (matchCandidate && matchCandidate.score >= 0.70) ||
+                  (sortedListings[0]?.materialId === listing.materialId)
                 );
 
                 return (
                   <motion.article
                     key={listing.materialId}
                     variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0 } }}
-                    transition={{ duration: 0.45, ease: EASE }}
-                    whileHover={reduceMotion ? undefined : { y: -4 }}
-                    className={`group/card flex min-w-0 overflow-hidden rounded-2xl border ${listing.premium ? "border-loop-300 shadow-[0_3px_14px_rgba(49,95,61,0.11)] dark:border-loop-800" : "border-[#e7e4db] shadow-[0_2px_10px_rgba(26,42,31,0.05)]"} bg-white transition-shadow duration-300 hover:shadow-[0_14px_30px_rgba(26,42,31,0.12)] dark:bg-[#17251d] ${view === "list" ? "sm:grid sm:grid-cols-[260px_1fr]" : "flex-col"}`}
+                    transition={{ duration: 0.35, ease: EASE }}
+                    whileHover={reduceMotion ? undefined : { y: -3 }}
+                    onClick={() => setActivePassportListing(listing)}
+                    className={`group flex flex-col justify-between rounded-2xl border bg-white p-3 shadow-2xs transition-all hover:border-[#9ec1a5] hover:shadow-xs dark:bg-[#17251d] cursor-pointer ${
+                      isSelected
+                        ? "border-[#164b2d] ring-2 ring-[#164b2d]/20 dark:border-[#00e599] dark:ring-[#00e599]/20"
+                        : "border-steel-200/90 dark:border-steel-800"
+                    }`}
                   >
-                    <div className={`relative overflow-hidden ${view === "list" ? "h-44 sm:h-full sm:min-h-[196px]" : "h-44"}`}>
-                      <img src={media.src} alt={media.alt} loading="lazy" className="absolute inset-0 size-full object-cover motion-safe:transition-transform motion-safe:duration-[900ms] group-hover/card:scale-[1.05]" />
-                      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#0a1c10]/45 via-transparent to-transparent" />
-                      <div className="absolute end-3 top-3"><StockPill label={stock.label} tone={stock.tone} /></div>
-                      {(listing.premium || listing.sponsored) && <div className="absolute start-3 top-3 flex flex-wrap gap-1.5">{listing.premium&&<span className="rounded-full border border-amber-200 bg-[#fff9e8]/95 px-2.5 py-1 text-[10px] font-bold text-amber-900 shadow-sm">★ Premium</span>}{listing.sponsored&&<span className="rounded-full bg-ink-900/90 px-2.5 py-1 text-[10px] font-bold text-white shadow-sm">Sponsored</span>}</div>}
-                      <div className="absolute bottom-3 start-3"><OrgBadge name={listing.organization} /></div>
-                    </div>
-                    <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <h2 className="font-archivo text-lg font-bold text-ink-900 dark:text-white">{materialTypeLabel(listing.materialType)}</h2>
-                        <span className="ledger-numeral shrink-0 font-archivo text-lg font-bold text-ink-900 dark:text-white">{listing.availableT.toLocaleString("en-IN")} t</span>
+                    <div>
+                      {/* Material Image */}
+                      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-steel-100 dark:bg-steel-800">
+                        <MaterialCoverImage
+                          material={listing}
+                          alt={listing.name || materialTypeLabel(listing.materialType)}
+                          className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                        <div className="absolute start-2.5 top-2.5">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#22301f] shadow-sm backdrop-blur-sm dark:bg-[#1b2b22]/95 dark:text-white">
+                            <span
+                              aria-hidden="true"
+                              className={`size-2 rounded-full ${stock.tone === "green" ? "bg-[#2fae5e]" : "bg-[#e0a83c]"}`}
+                            />
+                            {stock.label}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-steel-600 dark:text-gray-400">
-                        <span className="inline-flex items-center gap-1">
-                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 text-steel-400"><path d="M12 21s-6.5-5.3-6.5-10.2a6.5 6.5 0 1 1 13 0C18.5 15.7 12 21 12 21Z" /><circle cx="12" cy="10.5" r="2.2" /></svg>
-                          {listing.location}
-                        </span>
-                        <span aria-hidden="true" className="text-steel-300 dark:text-steel-700">·</span>
-                        <span className="inline-flex items-center gap-1">
-                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="size-3.5 text-steel-400"><path d="M3 21h18M5 21V7l7-4 7 4v14" /><path d="M9 21v-4h6v4M9 11h.01M15 11h.01" /></svg>
-                          {listing.projectName}
+
+                      {/* Title & Available Quantity Row */}
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <h2 className="font-archivo text-base font-bold text-ink-900 dark:text-white truncate" title={listing.name || materialTypeLabel(listing.materialType)}>
+                          {listing.name || materialTypeLabel(listing.materialType)}
+                        </h2>
+                        <span className="font-archivo text-base font-bold text-ink-900 dark:text-white shrink-0">
+                          {listing.availableT.toLocaleString("en-IN")} t
                         </span>
                       </div>
-                      <dl className={`grid grid-cols-3 gap-2 rounded-xl border border-[#eeeae2] bg-[#fbfaf7] px-3 py-2.5 dark:border-steel-800 dark:bg-white/[0.03] ${view === "list" ? "sm:max-w-md" : ""}`}>
-                        {facts}
-                      </dl>
-                      {cta}
+
+                      {/* Project Origin & Location */}
+                      <p className="mt-1 flex items-center gap-1.5 text-xs text-steel-500 dark:text-steel-400 font-medium truncate">
+                        <svg className="size-3.5 shrink-0 text-steel-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                          <circle cx="12" cy="10" r="3" />
+                        </svg>
+                        <span className="truncate">{listing.projectName || "Project 1"} · {listing.location || listing.projectLocation || "Delhi"}</span>
+                      </p>
+
+                      {/* Verification Status & Quality Grade Badges */}
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {isBestMatch && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#eaf4ec] px-2 py-0.5 text-[11px] font-semibold text-[#164b2d] dark:bg-[#164b2d]/50 dark:text-[#6ee584]">
+                            ★ Best match
+                          </span>
+                        )}
+                        {isVerified ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#e8f5ed] px-2.5 py-0.5 text-[11px] font-semibold text-[#164b2d] dark:bg-[#164b2d]/40 dark:text-[#6ee584]">
+                            <span className="size-1.5 rounded-full bg-[#164b2d] dark:bg-[#6ee584]" />
+                            Verified
+                          </span>
+                        ) : isRejected ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                            <span className="size-1.5 rounded-full bg-red-600" />
+                            Rejected
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                            <span className="size-1.5 rounded-full bg-amber-600" />
+                            Unverified
+                          </span>
+                        )}
+
+                        <span className="inline-flex items-center rounded-md bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-medium text-steel-700 dark:bg-steel-800 dark:text-steel-300">
+                          Grade {listing.grade || "A"}
+                        </span>
+                      </div>
                     </div>
+
+                    {/* State-based Action Button: View Order / Continue Negotiation / View Request / Request Material */}
+                    {(() => {
+                      const existingBooking = dataset.bookings?.find(
+                        (b) => b.materialId === listing.materialId && b.receiverId === user?.receiverId && b.status !== "cancelled"
+                      );
+                      const existingOffer = (dataset.offers ?? []).find(
+                        (o) => o.passportId === listing.materialId && o.status !== "declined"
+                      );
+                      const existingDemand = (dataset.demands ?? []).find(
+                        (d) => d.targetMaterialId === listing.materialId && d.receiverId === user?.receiverId && d.status !== "CANCELLED"
+                      );
+
+                      if (existingBooking) {
+                        return (
+                          <Link
+                            to={`/app/orders/${existingBooking.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-800 px-3.5 py-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-700 dark:bg-emerald-700 dark:hover:bg-emerald-600"
+                          >
+                            <span>View Order #{existingBooking.id.slice(0, 6)}</span>
+                            <span>→</span>
+                          </Link>
+                        );
+                      }
+
+                      if (existingOffer) {
+                        return (
+                          <Link
+                            to={`/app/negotiations/${existingOffer.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 shadow-2xs transition hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          >
+                            <span>Continue Negotiation</span>
+                            <span>→</span>
+                          </Link>
+                        );
+                      }
+
+                      if (existingDemand) {
+                        return (
+                          <Link
+                            to={`/app/receiver/demand?demand=${encodeURIComponent(existingDemand.id)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-steel-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-steel-800 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#17251d] dark:text-steel-200"
+                          >
+                            <span>View Request</span>
+                            <span>→</span>
+                          </Link>
+                        );
+                      }
+
+                      return (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedListingForRequest(listing);
+                          }}
+                          className="mt-3.5 flex w-full items-center justify-center rounded-xl bg-[#164b2d] px-3.5 py-2.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#22633e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#164b2d] dark:bg-[#1c5434] dark:hover:bg-[#287247]"
+                        >
+                          Request Material
+                        </button>
+                      );
+                    })()}
                   </motion.article>
                 );
               })}
@@ -438,6 +697,7 @@ export default function Providers() {
             </div>
           )
         )}
+
 
         {/* ------------------------------------------------------ */}
         {/* Requests Sent                                           */}
@@ -454,7 +714,7 @@ export default function Providers() {
               <p className="px-5 py-5 text-sm text-[#778078] dark:text-gray-400">No requests sent matching these filters.</p>
             ) : (
               <ul className="divide-y divide-[#eeeae2] dark:divide-steel-800">
-                {filteredMyRequests.map((demand) => {
+                {sortedMyRequests.map((demand) => {
                   const targetProvider = dataset.providerListings?.find(l => l.materialId === demand.targetMaterialId);
                   return (
                     <li key={demand.id} className="grid gap-card hover:bg-[#fcfbf9] dark:hover:bg-white/[0.02] gl-card-pad sm:grid-cols-[2fr_1fr_1fr]">
@@ -496,7 +756,7 @@ export default function Providers() {
               <p className="px-5 py-5 text-sm text-[#778078] dark:text-gray-400">No offers received matching these filters.</p>
             ) : (
               <ul className="divide-y divide-[#eeeae2] dark:divide-steel-800">
-                {filteredMyOffers.map((offer) => {
+                {sortedMyOffers.map((offer) => {
                   const demand = dataset.demands?.find((d) => d.id === offer.demandId);
                   const passport = dataset.materials?.find(m => m.id === offer.passportId);
                   const provider = dataset.providerListings?.find(l => l.providerId === offer.providerId);
@@ -517,6 +777,9 @@ export default function Providers() {
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-ink-900 dark:text-white">{passport ? materialTypeLabel(passport.type) : "Material"}</span>
                             <StatusBadge status={offer.status} />
+                            {matchCandidate && matchCandidate.isEligible && matchCandidate.score >= 0.82 && (
+                              <span className="rounded bg-[#eaf4ec] px-2 py-0.5 text-xs font-semibold text-[#164b2d] dark:bg-[#164b2d]/50 dark:text-[#6ee584]">★ Best match</span>
+                            )}
                             {matchCandidate && matchCandidate.isFullMatch && <span className="rounded bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">Full Match</span>}
                             {matchCandidate && matchCandidate.isPartialMatch && <span className="rounded bg-yellow-100 px-2 py-0.5 text-xs font-bold text-yellow-800">Partial Match</span>}
                           </div>
@@ -552,6 +815,26 @@ export default function Providers() {
         )}
         {activeTab === "auctions" && <AuctionsBoard />}
 
+        {selectedListingForRequest && (
+          <DirectMaterialRequest
+            listing={selectedListingForRequest}
+            isOpen={Boolean(selectedListingForRequest)}
+            onClose={() => setSelectedListingForRequest(null)}
+          />
+        )}
+
+        <MaterialPassportDrawer
+          material={activePassportMaterial}
+          project={activePassportProject}
+          isOpen={Boolean(activePassportListing)}
+          onClose={() => setActivePassportListing(null)}
+          mode="receiver"
+          onRequestMaterial={() => {
+            if (activePassportListing) {
+              setSelectedListingForRequest(activePassportListing);
+            }
+          }}
+        />
       </div>
     </div>
   );

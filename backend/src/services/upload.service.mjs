@@ -26,7 +26,7 @@ export function createUploadService({ uploadModel, datasetService }) {
       requireThat(upload, 'File not found.', 404);
       const dataset = datasetService.getVisibleDataset(user);
       const ref = `/api/uploads/${upload.id}`;
-      requireThat(upload.user_id === user.id || [...dataset.materials, ...dataset.verifications].some(item => item.evidence.some(evidence => evidence.ref === ref)), 'You do not have access to this file.', 403);
+      requireThat(upload.user_id === user.id || [...dataset.materials, ...(dataset.providerListings ?? []), ...dataset.verifications].some(item => (item.evidence ?? []).some(evidence => evidence.ref === ref)), 'You do not have access to this file.', 403);
       return upload;
     },
   };

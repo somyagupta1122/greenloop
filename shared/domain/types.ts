@@ -66,7 +66,11 @@ export interface Project {
   surveyedAt: string;
   lastActivityAt: string;
   geo?: GeoPoint;
+  ownerId?: string;
+  isOwner?: boolean;
 }
+
+export type ListingStatus = "draft" | "published" | "paused" | "archived";
 
 export interface MaterialPassport {
   id: string;
@@ -94,17 +98,98 @@ export interface MaterialPassport {
   availableFrom?: string;
   geo?: GeoPoint;
   archivedAt?: string;
+  reusable?: boolean;
+  listingStatus?: ListingStatus;
+  name?: string;
+  dimensions?: string;
+  provenance?: MaterialProvenance;
+  verificationStatus?: PassportVerificationStatus;
+  verificationNotes?: string;
+  rejectionReason?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  verificationAudit?: PassportVerificationAuditEntry[];
+  /** Whether the listing terms are open to bilateral negotiation. Defaults to true; false for Quick Publish. */
+  allowNegotiation?: boolean;
+  /** True when material was published via the Quick Publish flow with mandatory fixed terms. */
+  isQuickPublished?: boolean;
 }
 
-export type MaterialUpdate = Pick<MaterialPassport, "type" | "quantityT" | "condition" | "grade"> & { surveyNotes: string; pricePerT: number | null; availableFrom: string | null };
-export type DemandUpdate = Pick<DemandRecord, "materialType" | "requiredT" | "period" | "location"> & { notes: string; budgetPerT: number | null };
+export type MaterialUpdate = Pick<MaterialPassport, "type" | "quantityT" | "condition" | "grade"> & {
+  surveyNotes: string;
+  pricePerT: number | null;
+  availableFrom: string | null;
+  reusable?: boolean;
+  allowNegotiation?: boolean;
+  isQuickPublished?: boolean;
+  geo?: GeoPoint;
+};
+export type DemandUpdate = Partial<Pick<DemandRecord, "materialType" | "requiredT" | "period" | "location">> & { notes?: string; budgetPerT?: number | null; status?: DemandStatus; geo?: GeoPoint };
+
+export type EvidenceKind =
+  | "survey-sheet"
+  | "site-photo"
+  | "lab-report"
+  | "weighbridge-ticket"
+  | "certificate"
+  | "test-report"
+  | "chain-of-custody";
+
+export type EvidenceVerificationStatus = "valid" | "pending" | "rejected";
+
+export type PassportVerificationStatus =
+  | "unverified"
+  | "evidence-submitted"
+  | "under-review"
+  | "verified"
+  | "rejected";
+
+export interface PassportVerificationAuditEntry {
+  at: string;
+  status?: PassportVerificationStatus;
+  actor?: string;
+  action?: string;
+  fromStatus?: PassportVerificationStatus;
+  toStatus?: PassportVerificationStatus;
+  reviewerName?: string;
+  reviewerRole?: string;
+  reviewer?: string;
+  notes?: string;
+  rejectionReason?: string;
+}
+
+export interface MaterialProvenance {
+  structureType?: string;
+  yearBuilt?: number;
+  deconstructionMethod?: string;
+  previousUse?: string;
+  handlingInstructions?: string;
+  chainOfCustody?: string;
+}
 
 export interface Evidence {
-  kind: "survey-sheet" | "site-photo" | "lab-report" | "weighbridge-ticket";
+  id?: string;
+  kind: EvidenceKind;
   label: string;
   /** Present when evidence is a document artifact; demo uses slugs. */
   ref?: string;
   recordedAt: string;
+  status?: EvidenceVerificationStatus;
+  notes?: string;
+  rejectionReason?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  mimeType?: string;
+  fileSize?: number;
+  uploaderUserId?: string;
+  metadata?: {
+    issuingBody?: string;
+    testStandard?: string;
+    testResultValue?: string;
+    expiryDate?: string;
+  };
 }
 
 export interface ProviderMaterialListing {
@@ -128,6 +213,24 @@ export interface ProviderMaterialListing {
   pricePerT?: number;
   availableFrom?: string;
   geo?: GeoPoint;
+  evidence?: Evidence[];
+  surveyNotes?: string;
+  confidence?: number;
+  quantityRangeT?: [number, number];
+  listingStatus?: ListingStatus;
+  name?: string;
+  dimensions?: string;
+  provenance?: MaterialProvenance;
+  verificationStatus?: PassportVerificationStatus;
+  verificationNotes?: string;
+  rejectionReason?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  verificationAudit?: PassportVerificationAuditEntry[];
+  allowNegotiation?: boolean;
+  isQuickPublished?: boolean;
 }
 
 export interface TransactionContact {
@@ -253,6 +356,23 @@ export interface AllocationCandidate {
     impact: "positive" | "negative" | "neutral" | "unknown";
     reason: string;
   }>;
+  complianceChecks?: {
+    id: string;
+    name: string;
+    status: "passed" | "failed" | "warning";
+    mandatory: boolean;
+    details: string;
+  }[];
+  missingEvidence?: string[];
+  compatibilityLimitations?: string[];
+  deliveryFeasibility?: {
+    feasible: boolean;
+    distanceKm: number;
+    isEstimated: boolean;
+    estimatedTransitDays: string;
+    estimatedHaulagePerT: number;
+    note: string;
+  };
 }
 
 export interface Booking {
@@ -413,6 +533,8 @@ export interface DemandRecord {
   archivedAt?: string;
   /** Hidden backing request for an auction winner's ordinary negotiation. */
   auctionId?: string;
+  isOwner?: boolean;
+  ownerId?: string;
 }
 
 export interface SupportRequest {

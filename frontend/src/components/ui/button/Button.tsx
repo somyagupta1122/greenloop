@@ -1,6 +1,7 @@
 import type { MouseEventHandler, ReactNode } from "react";
 
 interface ButtonProps {
+  id?: string; // HTML ID for testing and semantics
   children: ReactNode; // Button text or content
   size?: "sm" | "md"; // Button size
   variant?: "primary" | "outline"; // Button variant
@@ -13,6 +14,7 @@ interface ButtonProps {
 }
 
 const Button: React.FC<ButtonProps> = ({
+  id,
   children,
   size = "md",
   variant = "primary",
@@ -39,6 +41,7 @@ const Button: React.FC<ButtonProps> = ({
 
   return (
     <button
+      id={id}
       type={type}
       className={`inline-flex items-center justify-center gap-2 rounded-sm font-medium transition ${className} ${
         sizeClasses[size]

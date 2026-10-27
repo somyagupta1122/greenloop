@@ -80,7 +80,7 @@ const AppHeader: React.FC<{ overlay?: boolean; lightOverlay?: boolean }> = ({ ov
           <SearchIcon className="size-5" />
         </button>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           <ThemeToggleButton />
           <NotificationDropdown />
           <UserDropdown overlay={overlay} />

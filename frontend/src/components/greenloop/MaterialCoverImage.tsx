@@ -1,0 +1,222 @@
+import React, { useState } from "react";
+import type { MaterialPassport, Evidence } from "@shared/domain/types";
+import { materialTypeLabel } from "@/utils";
+import { cn } from "@/utils";
+
+/**
+ * Returns the URL of the actual uploaded photo for this specific material passport,
+ * or null if no photo has been uploaded.
+ */
+export function getMaterialCoverImage(
+  material?:
+    | MaterialPassport
+    | {
+        id?: string;
+        materialId?: string;
+        evidence?: Evidence[];
+        type?: string;
+        materialType?: string;
+        name?: string;
+        coverImage?: string;
+        image?: string;
+      }
+    | null
+): string | null {
+  if (!material) return null;
+
+  const evidence = (material as { evidence?: Evidence[] }).evidence;
+  if (Array.isArray(evidence) && evidence.length > 0) {
+    // 1. Look for explicit site-photo with valid ref
+    const photo = evidence.find(
+      (e) =>
+        e &&
+        (e.kind === "site-photo" || (e as { kind?: string }).kind === "photo") &&
+        typeof e.ref === "string" &&
+        e.ref.trim().length > 0
+    );
+    if (photo?.ref && photo.ref.trim().length > 0) {
+      return photo.ref.trim();
+    }
+
+    // 2. Look for any evidence ref that points to an image
+    const imgEvidence = evidence.find(
+      (e) =>
+        e &&
+        typeof e.ref === "string" &&
+        e.ref.trim().length > 0 &&
+        (e.ref.startsWith("data:image/") ||
+          e.ref.startsWith("/api/uploads/") ||
+          /\.(jpe?g|png|webp|gif|svg)($|\?)/i.test(e.ref))
+    );
+    if (imgEvidence?.ref && imgEvidence.ref.trim().length > 0) {
+      return imgEvidence.ref.trim();
+    }
+  }
+
+  // 3. Check direct properties if present
+  const direct =
+    (material as { coverImage?: string }).coverImage ||
+    (material as { image?: string }).image ||
+    (material as { photoUrl?: string }).photoUrl;
+  if (typeof direct === "string" && direct.trim().length > 0) {
+    return direct.trim();
+  }
+
+  return null;
+}
+
+export interface MaterialPlaceholderProps {
+  materialType?: string;
+  className?: string;
+  compact?: boolean;
+  label?: string;
+}
+
+/**
+ * Clean, modern placeholder shown when no photo has been uploaded for a material.
+ */
+export function MaterialPlaceholder({
+  materialType,
+  className,
+  compact = false,
+  label = "No photo uploaded",
+}: MaterialPlaceholderProps) {
+  return (
+    <div
+      className={cn(
+        "relative flex size-full select-none flex-col items-center justify-center overflow-hidden border border-steel-200/70 bg-gradient-to-br from-[#f5f4ef] via-[#ede9df] to-[#e4e0d4] p-3 text-center transition-colors dark:border-steel-800/80 dark:from-[#16251c] dark:via-[#131f18] dark:to-[#0f1912]",
+        className
+      )}
+      aria-label={label}
+    >
+      {/* Subtle blueprint grid pattern overlay */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.035] dark:opacity-[0.06]"
+        style={{
+          backgroundImage:
+            "linear-gradient(#000 1px, transparent 1px), linear-gradient(90deg, #000 1px, transparent 1px)",
+          backgroundSize: "16px 16px",
+        }}
+        aria-hidden="true"
+      />
+
+      {/* Modern photograph / camera icon */}
+      <div className="relative z-10 flex flex-col items-center justify-center">
+        <div
+          className={cn(
+            "flex items-center justify-center rounded-xl bg-white/70 shadow-2xs backdrop-blur-xs dark:bg-steel-800/60",
+            compact ? "size-7" : "size-11"
+          )}
+        >
+          <svg
+            className={cn(
+              compact ? "size-3.5" : "size-5",
+              "text-[#7a8a7e] dark:text-[#6a8771]"
+            )}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <polyline points="21 15 16 10 5 21" />
+          </svg>
+        </div>
+
+        {!compact && (
+          <>
+            <span className="mt-2 text-xs font-semibold text-[#66776b] dark:text-gray-300">
+              {label}
+            </span>
+            {materialType && (
+              <span className="mt-1 rounded-full border border-steel-200/80 bg-white/80 px-2 py-0.5 text-[10px] font-medium text-steel-600 shadow-2xs backdrop-blur-xs dark:border-steel-700/80 dark:bg-steel-800/80 dark:text-steel-300">
+                {materialTypeLabel(materialType)}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface MaterialCoverImageProps {
+  material?:
+    | MaterialPassport
+    | {
+        id?: string;
+        materialId?: string;
+        evidence?: Evidence[];
+        type?: string;
+        materialType?: string;
+        name?: string;
+        coverImage?: string;
+        image?: string;
+      }
+    | null;
+  alt?: string;
+  className?: string;
+  containerClassName?: string;
+  placeholderClassName?: string;
+  compact?: boolean;
+  loading?: "lazy" | "eager";
+  children?: React.ReactNode;
+}
+
+/**
+ * Universal cover image component for Material Passports:
+ * - If the material has an uploaded photo, renders the exact photo.
+ * - If no photo was uploaded (or on error), renders a clean, modern placeholder.
+ */
+export function MaterialCoverImage({
+  material,
+  alt,
+  className = "size-full object-cover",
+  containerClassName,
+  placeholderClassName,
+  compact = false,
+  loading = "lazy",
+  children,
+}: MaterialCoverImageProps) {
+  const [hasError, setHasError] = useState(false);
+  const coverUrl = getMaterialCoverImage(material);
+  const matType =
+    (material as { type?: string })?.type ||
+    (material as { materialType?: string })?.materialType;
+  const imageAlt =
+    alt ||
+    (material as { name?: string })?.name ||
+    (matType ? materialTypeLabel(matType) : "Material Passport");
+
+  if (!coverUrl || hasError) {
+    return (
+      <div className={cn("relative size-full overflow-hidden", containerClassName)}>
+        <MaterialPlaceholder
+          materialType={matType}
+          compact={compact}
+          className={placeholderClassName}
+        />
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("relative size-full overflow-hidden", containerClassName)}>
+      <img
+        src={coverUrl}
+        alt={imageAlt}
+        loading={loading}
+        onError={() => setHasError(true)}
+        className={className}
+      />
+      {children}
+    </div>
+  );
+}
+
+export default MaterialCoverImage;

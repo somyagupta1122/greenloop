@@ -3,6 +3,7 @@ import { LocationMap } from "@/components/greenloop/LocationMap";
 import StatusBadge from "@/components/greenloop/StatusBadge";
 import Button from "@/components/ui/button/Button";
 import { ambientMedia, materialMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import type { Booking } from "@shared/domain/types";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { cn, formatDate, formatINR, formatINRPerT, formatStamp } from "@/utils";
@@ -38,7 +39,6 @@ export default function Deliveries() {
         <div className="relative z-10 flex min-h-[205px] flex-col justify-center px-5 py-6 sm:min-h-[225px] sm:px-8">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#c7d5c8]">GreenLoop Operations</p>
           <h1 className="mt-1.5 font-archivo font-bold tracking-tight text-white gl-page-title">Where is my load?</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-5 text-white/85 sm:text-base sm:leading-6">Track confirmed material bookings from your project to the receiver, then see what was received and accepted.</p>
           <p className="mt-3 w-fit border border-white/20 bg-[#102118]/45 px-3 py-1.5 text-xs font-medium text-white/90 backdrop-blur-sm rounded-surface">Status: {readyToSend.length} ready to send · {onTheRoad.length} on the road · {delivered.length} delivered</p>
         </div>
       </section>
@@ -121,7 +121,11 @@ function LoadCard({ booking }: { booking: Booking }) {
     <article className="overflow-hidden border border-[#e5e2da] bg-white shadow-[0_2px_12px_rgba(26,42,31,0.04)] dark:border-steel-800 dark:bg-[#17251d] rounded-surface">
       <div className="grid sm:grid-cols-[112px_minmax(0,1fr)_132px]">
         <div className="relative min-h-[104px] overflow-hidden bg-[#ecebe5] dark:bg-[#24372b]">
-          <img src={materialImage.src} alt={materialImage.alt} loading="lazy" className="absolute inset-0 size-full object-cover" />
+          <MaterialCoverImage
+            material={material ?? { id: booking.materialId }}
+            alt={materialImage.alt}
+            className="absolute inset-0 size-full object-cover"
+          />
         </div>
         <div className="min-w-0 p-3.5 sm:p-4">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#7c857d]">{currentLabel}</p>

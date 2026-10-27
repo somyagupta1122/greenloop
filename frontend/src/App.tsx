@@ -1,10 +1,20 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, BrowserRouter as Router, Routes } from "react-router";
+import { Navigate, Route, BrowserRouter as Router, Routes, useParams } from "react-router";
 import { ScrollToTop } from "./components/common/ScrollToTop";
 import { GreenLoopStoreProvider } from "./store/GreenLoopStore";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import PublicLanding from "./pages/site/PublicLanding";
+
+function OfferNegotiationRedirect() {
+  const { offerId } = useParams();
+  return <Navigate to={`/app/negotiations/${offerId || ""}`} replace />;
+}
+
+function OrderWorkspaceRedirect() {
+  const { orderId } = useParams();
+  return <Navigate to={`/app/orders/${orderId || ""}`} replace />;
+}
 
 const AppLayout = lazy(() => import("./layout/AppLayout"));
 const SignIn = lazy(() => import("./pages/AuthPages/SignIn"));
@@ -31,6 +41,9 @@ const AuditTrail = lazy(() => import("./pages/app/AuditTrail"));
 const BookingsDeliveries = lazy(
   () => import("./pages/app/BookingsDeliveries"),
 );
+const ProcurementAssistantPage = lazy(
+  () => import("./pages/app/ProcurementAssistantPage"),
+);
 const NotFound = lazy(() => import("./pages/OtherPage/NotFound"));
 const ReceiverOverview = lazy(() => import("./pages/app/receiver/Overview"));
 const ReceiverDemand = lazy(() => import("./pages/app/receiver/Demand"));
@@ -49,6 +62,9 @@ const ReceiverInventory = lazy(
 );
 const WorkspaceSelector = lazy(
   () => import("./pages/app/WorkspaceSelector"),
+);
+const PhonePaymentApproval = lazy(
+  () => import("./pages/app/PhonePaymentApproval"),
 );
 const AdminProtectedRoute = lazy(() => import("./components/admin/AdminProtectedRoute"));
 const AdminRoleRoute = lazy(() => import("./components/admin/AdminRoleRoute"));
@@ -120,6 +136,12 @@ export default function App() {
                   <Route path="/app/receivers" element={<Navigate to="/app/market-demand?view=receivers" replace />} />
                   <Route path="/app/allocations" element={<Allocations />} />
                   <Route path="/app/bookings-deliveries" element={<BookingsDeliveries />} />
+                  <Route path="/app/orders/:orderId" element={<BookingsDeliveries />} />
+                  <Route path="/app/orders" element={<BookingsDeliveries />} />
+                  <Route path="/app/orders-deliveries" element={<Navigate to="/app/orders" replace />} />
+                  <Route path="/app/orders-deliveries/:orderId" element={<OrderWorkspaceRedirect />} />
+                  <Route path="/app/receiver/orders" element={<Navigate to="/app/orders" replace />} />
+                  <Route path="/app/receiver/orders/:orderId" element={<OrderWorkspaceRedirect />} />
                   <Route path="/app/bookings" element={<Navigate to="/app/bookings-deliveries" replace />} />
                   <Route path="/app/deliveries" element={<Navigate to="/app/bookings-deliveries" replace />} />
                   <Route path="/app/verification" element={<Verification />} />
@@ -128,14 +150,20 @@ export default function App() {
                   <Route path="/app/auctions" element={<Auctions />} />
                   <Route path="/app/negotiations" element={<NegotiationInbox />} />
                   <Route path="/app/negotiations/:offerId" element={<NegotiationPage />} />
+                  <Route path="/app/negotiation/:offerId" element={<OfferNegotiationRedirect />} />
+                  <Route path="/app/negotiations" element={<Navigate to="/app/market-demand" replace />} />
+                  <Route path="/app/negotiation" element={<Navigate to="/app/market-demand" replace />} />
                   <Route path="/app/profile" element={<Profile />} />
                   <Route path="/app/support" element={<Support />} />
                   <Route path="/app/settings" element={<Settings />} />
                   <Route path="/app/audit-trail" element={<AuditTrail />} />
+                  <Route path="/app/assistant" element={<ProcurementAssistantPage />} />
+                  <Route path="/app/procurement" element={<Navigate to="/app/receiver/providers" replace />} />
                   <Route path="/settings" element={<Navigate to="/app/settings" replace />} />
                   <Route path="/profile" element={<Navigate to="/app/profile" replace />} />
 
                   {/* Receiver Routes */}
+                  <Route path="/app/receiver/assistant" element={<ProcurementAssistantPage />} />
                   <Route path="/app/receiver/overview" element={<ReceiverOverview />} />
                   <Route path="/app/receiver/demand" element={<ReceiverDemand />} />
                   <Route path="/app/receiver/providers/:materialId" element={<ProviderMaterialDetails />} />
@@ -148,6 +176,9 @@ export default function App() {
                   <Route path="/app/receiver/verification" element={<ReceiverVerificationPage />} />
                 </Route>
               </Route>
+
+              {/* Public Phone UPI Payment Approval */}
+              <Route path="/pay/:reference" element={<PhonePaymentApproval />} />
 
               {/* Auth */}
               <Route path="/sign-in" element={<SignIn />} />

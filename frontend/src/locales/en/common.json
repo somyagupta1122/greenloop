@@ -208,6 +208,7 @@
     "items": {
       "negotiationChat": "Negotiation chat",
       "explore": "Home",
+      "assistant": "AI Copilot",
       "dashboard": "Dashboard",
       "projects": "Projects",
       "materials": "Inventory",

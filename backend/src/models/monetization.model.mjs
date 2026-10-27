@@ -38,7 +38,7 @@ export function createMonetizationModel(db) {
     participant(auctionId,userId) { return db.prepare('SELECT * FROM auction_participants WHERE auction_id=? AND receiver_user_id=?').get(auctionId,userId); },
     saveParticipant(value) { db.prepare(`INSERT INTO auction_participants (auction_id,receiver_user_id,payment_attempt_id,status,joined_at,paid_at) VALUES (?,?,?,?,?,?)
       ON CONFLICT(auction_id,receiver_user_id) DO UPDATE SET payment_attempt_id=excluded.payment_attempt_id,status=excluded.status,paid_at=excluded.paid_at`)
-      .run(value.auctionId,value.userId,value.attemptId,value.status,value.joinedAt,value.paidAt??null); },
+      .run(value.auctionId,value.userId,value.attemptId ?? 'free_participation',value.status,value.joinedAt,value.paidAt??null); },
     participantStatus(auctionId,userId) { return this.participant(auctionId,userId)?.status; },
     attemptForTarget(productType,targetId,userId) { const row=db.prepare('SELECT * FROM monetization_payment_attempts WHERE product_type=? AND target_id=? AND payer_user_id=? ORDER BY created_at DESC LIMIT 1').get(productType,targetId,userId);return attempt(row); },
     attempts() { return db.prepare('SELECT * FROM monetization_payment_attempts ORDER BY created_at DESC LIMIT 500').all().map(attempt); },

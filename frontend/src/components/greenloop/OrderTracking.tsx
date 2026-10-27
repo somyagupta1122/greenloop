@@ -9,8 +9,10 @@ import { Link } from "react-router";
 
 export default function OrderTracking({ booking, workspace }: { booking: Booking; workspace?: string }) {
   const { t } = useTranslation();
-  const { dataset, updateDeliveryAction, dispatchAction } = useGreenLoopStore();
+  const { dataset, updateDeliveryAction, dispatchAction, acceptRequestAction, rescheduleRequestAction } = useGreenLoopStore();
   const [saving, setSaving] = useState(false);
+  const [isRescheduling, setIsRescheduling] = useState(false);
+  const [rescheduleDate, setRescheduleDate] = useState("");
   const events = dataset.events.filter(event => event.subjectIds.includes(booking.id)).sort((a, b) => a.at.localeCompare(b.at));
   const eventFor = (kind: string) => events.find(event => event.kind === kind);
   const booked = eventFor("request.accepted") ?? eventFor("offer.accepted");
@@ -66,6 +68,52 @@ export default function OrderTracking({ booking, workspace }: { booking: Booking
       </ol>
       </div>
       <div className="space-y-4 border-t border-steel-200 pt-5 dark:border-steel-700">
+        {workspace === "receiver" && !booking.receiverAcceptedAt && !cancelled && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/25">
+            <h5 className="font-archivo text-sm font-bold text-amber-950 dark:text-amber-200">Delivery Availability Requested</h5>
+            <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-300/80">
+              The provider proposed this delivery. Please confirm availability, choose another date, or discuss delivery with the provider.
+            </p>
+            {isRescheduling ? (
+              <div className="mt-3 space-y-2">
+                <label htmlFor={`reschedule-date-${booking.id}`} className="block text-xs font-semibold text-steel-700 dark:text-steel-300">New delivery date:</label>
+                <input
+                  id={`reschedule-date-${booking.id}`}
+                  type="date"
+                  min={new Date().toISOString().slice(0, 10)}
+                  value={rescheduleDate}
+                  onChange={e => setRescheduleDate(e.target.value)}
+                  className="block w-full rounded-md border border-steel-300 bg-white px-3 py-2 text-sm text-ink-900 dark:border-steel-700 dark:bg-black dark:text-white"
+                />
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={!rescheduleDate || saving} onClick={() => run(async () => {
+                    const ok = await rescheduleRequestAction(booking.id, rescheduleDate);
+                    if (ok) setIsRescheduling(false);
+                    return ok;
+                  })}>
+                    Confirm New Date
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setIsRescheduling(false)}>Cancel</Button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button size="sm" disabled={saving} onClick={() => run(() => acceptRequestAction(booking.id))}>
+                  Confirm Availability
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => { setIsRescheduling(true); setRescheduleDate(new Date().toISOString().slice(0, 10)); }}>
+                  Choose Another Date
+                </Button>
+                <Link
+                  to={booking.offerId ? `/app/negotiations/${encodeURIComponent(booking.offerId)}` : `/app/orders/${encodeURIComponent(booking.id)}`}
+                  className="inline-flex min-h-9 items-center justify-center rounded-xl border border-steel-200 bg-white px-3 text-xs font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:bg-ink-900 dark:text-steel-200"
+                >
+                  Discuss Delivery
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
         <p className="text-sm text-steel-600 dark:text-steel-400">{t("orderTracking.explanation")}</p>
         {canUpdate && <div className="space-y-3">
           {nextStage && <Button size="sm" disabled={saving} onClick={() => run(() => updateDeliveryAction(booking.id, nextStage))}>{t(`orderTracking.action.${nextStage}`)}</Button>}

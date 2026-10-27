@@ -20,8 +20,8 @@ export function LocationMap({ geo, className = "", onChange, size = "md" }: MapP
   useEffect(() => {
     if (!element.current) return;
     const instance = L.map(element.current, { scrollWheelZoom: false }).setView(INDIA, 4);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+      attribution: '&copy; <a href="https://www.esri.com" target="_blank" rel="noreferrer">Esri</a>, NAVTEQ, TomTom',
       maxZoom: 19,
     }).addTo(instance);
     map.current = instance;
@@ -38,7 +38,7 @@ export function LocationMap({ geo, className = "", onChange, size = "md" }: MapP
     }
     const point: L.LatLngExpression = [latitude, longitude];
     if (marker.current) marker.current.setLatLng(point);
-    else marker.current = L.circleMarker(point, { radius: 7, color: "#315f3d", fillColor: "#6d9a73", fillOpacity: 0.9 }).addTo(map.current);
+    else marker.current = L.circleMarker(point, { radius: 8, color: "#164b2d", fillColor: "#22c55e", fillOpacity: 0.9, weight: 2 }).addTo(map.current);
     map.current.setView(point, Math.max(map.current.getZoom(), 12));
   }, [latitude, longitude]);
 

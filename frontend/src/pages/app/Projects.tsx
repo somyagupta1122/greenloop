@@ -40,7 +40,7 @@ export default function Projects() {
   const [filter, setFilter] = useState<ProjectFilter>("all");
   const [query, setQuery] = useState("");
 
-  const rows = useMemo(() => dataset.projects.map((project: Project) => {
+  const rows = useMemo(() => dataset.projects.filter((p) => p.isOwner !== false).map((project: Project) => {
     const materials = dataset.materials.filter((material) => material.projectId === project.id);
     const materialIds = new Set(materials.map((material) => material.id));
     const surveyedT = materials.reduce((total, material) => total + material.quantityT, 0);
@@ -110,9 +110,6 @@ export default function Projects() {
         <div className="flex flex-col justify-center px-6 py-7 sm:px-9 md:py-9">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#65806e] dark:text-[#a5bba9]">GreenLoop Operations</p>
           <h1 className="mt-2 font-archivo font-bold tracking-tight text-[#1d2c23] dark:text-white gl-page-title">Recovery Projects</h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-[#647168] dark:text-gray-300 sm:text-base">
-            Monitor active demolition and construction projects, track material recovery progress, and coordinate logistics.
-          </p>
           <div className="mt-5 flex items-center gap-2 text-xs font-medium text-[#486b53] dark:text-[#b4d0bc]">
             <span className="size-2 rounded-full bg-[#568365]" />
             {activeProjects} active {activeProjects === 1 ? "project" : "projects"} in your recovery pipeline
