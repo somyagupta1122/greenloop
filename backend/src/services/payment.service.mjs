@@ -3,7 +3,7 @@ import { requireThat } from '../validation.mjs';
 
 const now = () => new Date().toISOString();
 
-export function createPaymentService({ paymentModel, provider, datasetModel, runWebhook = operation => operation() }) {
+export function createPaymentService({ paymentModel, provider, datasetModel, monetizationModel, monetizationService, runWebhook = operation => operation() }) {
   const deliver = (event, signature) => runWebhook(() => processWebhook(Buffer.from(JSON.stringify(event)), signature));
 
   const processWebhook = (rawBody, signature) => {
@@ -47,9 +47,17 @@ export function createPaymentService({ paymentModel, provider, datasetModel, run
       requireThat(Number.isFinite(pricePerT) && pricePerT > 0, 'A confirmed price per tonne is required before payment.', 409);
       const amountMinor = Math.round(booking.tonnesT * pricePerT * 100);
       requireThat(Number.isSafeInteger(amountMinor) && amountMinor > 0, 'The payable amount is invalid.', 409);
-      const receiverUserId = datasetModel.ownerId(booking.receiverId);
+      let receiverUserId = datasetModel.ownerId(booking.receiverId);
+      if (!receiverUserId && user.receiverId === booking.receiverId) {
+        receiverUserId = user.id;
+      }
       const providerUserId = datasetModel.ownerId(booking.materialId);
-      requireThat(receiverUserId === user.id && providerUserId, 'Only the booking Receiver can initiate payment.', 403);
+      requireThat(
+        (receiverUserId === user.id || user.receiverId === booking.receiverId) && providerUserId,
+        'Only the booking Receiver can initiate payment.',
+        403
+      );
+      if (!receiverUserId) receiverUserId = user.id;
       const intent = provider.createPaymentIntent({ bookingId: booking.id, amountMinor, currency: 'INR', method });
       const attempt = paymentModel.createAttempt({ bookingId: booking.id, payerUserId: receiverUserId, providerUserId, providerName: provider.name, providerReference: intent.providerReference, qrPayload: intent.qrPayload, amountMinor, createdAt: now() });
       provider.schedulePaymentResult({ providerReference: intent.providerReference, amountMinor, outcome: simulateOutcome }, deliver);
@@ -81,53 +89,123 @@ export function createPaymentService({ paymentModel, provider, datasetModel, run
     },
     getSession(providerReference) {
       const attempt = paymentModel.byProviderReference(providerReference);
-      if (!attempt) return null;
-      const dataset = datasetModel.load();
-      const booking = dataset.bookings.find(b => b.id === attempt.bookingId);
-      const material = dataset.materials.find(m => m.id === booking?.materialId);
-      const project = dataset.projects.find(p => p.id === material?.projectId);
-      return {
-        reference: attempt.providerReference,
-        attemptId: attempt.attemptId,
-        bookingId: attempt.bookingId,
-        merchantName: project?.name ? `${project.name} (GreenLoop Escrow)` : 'GreenLoop Escrow Services',
-        materialName: material?.name || material?.type || 'Recovered Material',
-        amountMinor: attempt.amountMinor,
-        currency: 'INR',
-        status: attempt.paymentStatus,
-        paidAt: attempt.paidAt,
-        transactionReference: attempt.paymentStatus === 'paid' ? `UPI-GL-${attempt.attemptId.slice(-8).toUpperCase()}` : undefined,
-        createdAt: attempt.createdAt,
-        isDemo: true,
-      };
+      if (attempt) {
+        const dataset = datasetModel.load();
+        const booking = dataset.bookings.find(b => b.id === attempt.bookingId);
+        const material = dataset.materials.find(m => m.id === booking?.materialId);
+        const project = dataset.projects.find(p => p.id === material?.projectId);
+        return {
+          reference: attempt.providerReference,
+          attemptId: attempt.attemptId,
+          bookingId: attempt.bookingId,
+          merchantName: project?.name ? `${project.name} (GreenLoop Escrow)` : 'GreenLoop Escrow Services',
+          materialName: material?.name || material?.type || 'Recovered Material',
+          amountMinor: attempt.amountMinor,
+          currency: 'INR',
+          status: attempt.paymentStatus,
+          paidAt: attempt.paidAt,
+          transactionReference: attempt.paymentStatus === 'paid' ? `UPI-GL-${attempt.attemptId.slice(-8).toUpperCase()}` : undefined,
+          createdAt: attempt.createdAt,
+          isDemo: true,
+        };
+      }
+      const monetAttempt = monetizationModel?.byProviderReference(providerReference);
+      if (monetAttempt) {
+        let merchantName = 'GreenLoop Platform Services';
+        let materialName = 'Platform Service Fee';
+        if (monetAttempt.productType === 'auction_hosting') {
+          merchantName = 'GreenLoop Auction Hosting';
+          materialName = 'Auction Hosting Fee (₹199)';
+        } else if (monetAttempt.productType === 'auction_participation') {
+          merchantName = 'GreenLoop Auction Services';
+          materialName = 'Auction Participation Fee';
+        }
+        return {
+          reference: monetAttempt.providerReference,
+          attemptId: monetAttempt.id,
+          merchantName,
+          materialName,
+          amountMinor: monetAttempt.amountMinor,
+          currency: monetAttempt.currency || 'INR',
+          status: monetAttempt.status,
+          paidAt: monetAttempt.paidAt,
+          transactionReference: monetAttempt.status === 'paid' ? `UPI-GL-${monetAttempt.id.slice(-8).toUpperCase()}` : undefined,
+          createdAt: monetAttempt.createdAt,
+          isDemo: true,
+        };
+      }
+      return null;
     },
     approveSession(providerReference) {
       const attempt = paymentModel.byProviderReference(providerReference);
-      requireThat(attempt, 'Payment session not found.', 404);
-      requireThat(attempt.paymentStatus === 'pending', 'Payment session is no longer pending.', 409);
-      const updateAt = now();
-      const txRef = `UPI-GL-${attempt.attemptId.slice(-8).toUpperCase()}`;
-      paymentModel.update(attempt.attemptId, {
-        payment_status: 'paid',
-        updated_at: updateAt,
-        paid_at: updateAt,
-      });
-      service.afterVerification(datasetModel.load(), attempt.bookingId);
-      return {
-        ...paymentModel.byProviderReference(providerReference),
-        transactionReference: txRef,
-      };
+      if (attempt) {
+        requireThat(attempt.paymentStatus === 'pending', 'Payment session is no longer pending.', 409);
+        const updateAt = now();
+        const txRef = `UPI-GL-${attempt.attemptId.slice(-8).toUpperCase()}`;
+        paymentModel.update(attempt.attemptId, {
+          payment_status: 'paid',
+          updated_at: updateAt,
+          paid_at: updateAt,
+        });
+        service.afterVerification(datasetModel.load(), attempt.bookingId);
+        return {
+          ...paymentModel.byProviderReference(providerReference),
+          transactionReference: txRef,
+        };
+      }
+      const monetAttempt = monetizationModel?.byProviderReference(providerReference);
+      if (monetAttempt) {
+        requireThat(monetAttempt.status === 'pending', 'Payment session is no longer pending.', 409);
+        const event = {
+          eventId: `manual_approve_${randomUUID()}`,
+          type: 'payment.captured',
+          providerReference,
+          amountMinor: monetAttempt.amountMinor,
+          providerName: provider.name,
+          occurredAt: now(),
+        };
+        monetizationService.recordWebhook(Buffer.from(JSON.stringify(event)), provider.signWebhook(event));
+        const updated = monetizationModel.byProviderReference(providerReference);
+        return {
+          ...updated,
+          attemptId: updated.id,
+          paymentStatus: updated.status,
+          transactionReference: `UPI-GL-${updated.id.slice(-8).toUpperCase()}`,
+        };
+      }
+      requireThat(false, 'Payment session not found.', 404);
     },
     cancelSession(providerReference) {
       const attempt = paymentModel.byProviderReference(providerReference);
-      requireThat(attempt, 'Payment session not found.', 404);
-      requireThat(attempt.paymentStatus === 'pending', 'Payment session is no longer pending.', 409);
-      const updateAt = now();
-      paymentModel.update(attempt.attemptId, {
-        payment_status: 'failed',
-        updated_at: updateAt,
-      });
-      return paymentModel.byProviderReference(providerReference);
+      if (attempt) {
+        requireThat(attempt.paymentStatus === 'pending', 'Payment session is no longer pending.', 409);
+        const updateAt = now();
+        paymentModel.update(attempt.attemptId, {
+          payment_status: 'failed',
+          updated_at: updateAt,
+        });
+        return paymentModel.byProviderReference(providerReference);
+      }
+      const monetAttempt = monetizationModel?.byProviderReference(providerReference);
+      if (monetAttempt) {
+        requireThat(monetAttempt.status === 'pending', 'Payment session is no longer pending.', 409);
+        const event = {
+          eventId: `manual_cancel_${randomUUID()}`,
+          type: 'payment.failed',
+          providerReference,
+          amountMinor: monetAttempt.amountMinor,
+          providerName: provider.name,
+          occurredAt: now(),
+        };
+        monetizationService.recordWebhook(Buffer.from(JSON.stringify(event)), provider.signWebhook(event));
+        const updated = monetizationModel.byProviderReference(providerReference);
+        return {
+          ...updated,
+          attemptId: updated.id,
+          paymentStatus: updated.status,
+        };
+      }
+      requireThat(false, 'Payment session not found.', 404);
     },
     recordWebhook: processWebhook,
   };

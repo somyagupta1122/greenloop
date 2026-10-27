@@ -4,7 +4,7 @@ import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { useAuth } from "@/context/AuthContext.helpers";
 import Button from "@/components/ui/button/Button";
 import StatusBadge, { type AnyStatus } from "./StatusBadge";
-import { materialMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import {
   parseProcurementPrompt,
   queryContextualProcurement,
@@ -26,18 +26,12 @@ function getMaterialName(mat: MaterialPassport | ProviderMaterialListing | undef
   return "Reclaimed Material";
 }
 
-function getMaterialType(mat: MaterialPassport | ProviderMaterialListing | undefined): string {
-  if (!mat) return "concrete";
-  if ("type" in mat && mat.type) return mat.type;
-  if ("materialType" in mat && mat.materialType) return mat.materialType;
-  return "concrete";
-}
-
 const SUGGESTED_PROMPTS = [
   "Find Grade A Structural Concrete near Whitefield",
   "Need 30t Reclaimed Steel Beams under ₹45,000/t",
   "Show verified bricks with IS 3495 lab report",
   "Compare landed cost for concrete vs virgin benchmark",
+  "Check my saved drafts",
   "Check my active orders and delivery schedule",
   "Need 25t timber for secondary roof framing",
 ];
@@ -59,7 +53,7 @@ export default function ProcurementAssistant({
   compact = false,
   onClose,
 }: ProcurementAssistantProps) {
-  const { dataset, addDemandAction } = useGreenLoopStore();
+  const { dataset, addDemandAction, saveDemandDraftAction } = useGreenLoopStore();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -203,6 +197,29 @@ export default function ProcurementAssistant({
         } else {
           responseText = `### No Active Orders Found\n\nYou currently have **0 active shipments** or scheduled deliveries on file.\n\n**Recommended Next Actions:**\n• Browse verified reclaimed inventory to request materials for your project site.\n• Or post a material demand so nearby providers can match with your requirements.`;
           quickReplies = ["Browse Live Inventory", "Post a Material Demand", "Create a Passport"];
+        }
+      } else if (intent === "check_drafts") {
+        const userDrafts = dataset.demands.filter(
+          (d) =>
+            d.status === "DRAFT" &&
+            (d.isOwner ||
+              (user?.id && d.ownerId === user.id) ||
+              (user?.receiverId && d.receiverId === user.receiverId) ||
+              (!d.receiverId && !d.ownerId))
+        );
+
+        if (userDrafts.length === 0) {
+          responseText = `### No Saved Drafts Found\n\nYou currently have **0 saved draft requisitions** in your workspace.\n\n**To save a draft:**\n• Ask me to request any material, then click **Save as Draft** on the requisition preview card.\n• Or create a request from the [Demand Hub](/app/receiver/demand?tab=drafts) and choose **Save Draft**.`;
+          quickReplies = ["Browse Live Inventory", "Post a Material Demand", "Show available crushed concrete"];
+        } else {
+          const list = userDrafts
+            .map((d) => {
+              const name = d.materialType ? materialTypeLabel(d.materialType) : "Material Requirement";
+              return `• **Draft Requisition #${d.id}** — **${d.requiredT} t** of **${name}**\n  - **Location:** ${d.location || "Unspecified"}\n  - **Target Date:** ${d.period || "Flexible"}\n  - **Budget:** ${d.budgetPerT ? `₹${d.budgetPerT}/t` : "Flexible"}`;
+            })
+            .join("\n\n");
+          responseText = `### Saved Draft Requisitions (${userDrafts.length})\n\nFound **${userDrafts.length} saved draft(s)** on file for your account:\n\n${list}\n\nYou can review, edit, or publish all drafts in the [Demands Hub](/app/receiver/demand?tab=drafts).`;
+          quickReplies = ["View all drafts in Demand Hub", "Post a new Material Demand", "Browse Live Inventory"];
         }
       } else if (intent === "compare_costs") {
         // Query best matching candidate for landed cost comparison
@@ -350,6 +367,47 @@ export default function ProcurementAssistant({
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "Please check network and try again.";
       alert(`Failed to place requisition: ${errMsg}`);
+    } finally {
+      setIsPlacingRequest(false);
+    }
+  };
+
+  /**
+   * Save current requisition proposal as a draft.
+   */
+  const handleSaveAsDraft = async (conf: AssistantOrderConfirmation) => {
+    if (isPlacingRequest) return;
+    setIsPlacingRequest(true);
+
+    try {
+      const draftResult = await saveDemandDraftAction({
+        receiverId: user?.receiverId,
+        materialType: conf.materialType,
+        requiredT: confirmationQuantity,
+        period: confirmationDate || conf.requestedDate,
+        location: confirmationLocation || conf.destination,
+        targetMaterialId: conf.materialId,
+        notes: `Draft saved via GreenLoop Assistant. Proposed asset: ${conf.materialName}. Target price: ${formatINRPerT(conf.unitPricePerT)}.`,
+      });
+
+      if (draftResult && draftResult.id) {
+        setActiveConfirmation(null);
+
+        const successMsg: AssistantMessage = {
+          id: `draft-saved-${Date.now()}`,
+          sender: "assistant",
+          timestamp: new Date().toISOString(),
+          text: `📝 **Draft Requisition Saved Successfully!**\n\nYour draft for **${confirmationQuantity} t** of **${conf.materialName}** has been saved with ID: \`${draftResult.id}\`.\n\nYou can access, modify, and publish this draft at any time in the [Demands Hub](/app/receiver/demand?tab=drafts).`,
+          quickReplies: ["Show my saved drafts", "Browse Live Inventory", "Compare Landed Costs"],
+        };
+
+        setMessages((prev) => [...prev, successMsg]);
+      } else {
+        throw new Error("Unable to save requisition draft.");
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : "Error saving draft";
+      alert(`Failed to save draft: ${errMsg}`);
     } finally {
       setIsPlacingRequest(false);
     }
@@ -624,7 +682,7 @@ export default function ProcurementAssistant({
                     return (
                       <ul key={idx} className="list-disc pl-5 space-y-1 text-white/80">
                         {lines.map((line, lineIdx) => (
-                          <li key={lineIdx} dangerouslySetInnerHTML={{ __html: line.replace(/^- /, "").replace(/\*\*(.*?)\*\*/g, '<strong class="text-white">$1</strong>').replace(/`(.*?)`/g, '<code class="bg-black/30 px-1 rounded text-[#B7F34A]">$1</code>') }} />
+                          <li key={lineIdx} dangerouslySetInnerHTML={{ __html: line.replace(/^- /, "").replace(/\*\*(.*?)\*\*/g, '<strong class="text-white">$1</strong>').replace(/`(.*?)`/g, '<code class="bg-black/30 px-1 rounded text-[#B7F34A]">$1</code>').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-[#B7F34A] underline font-semibold hover:text-white">$1</a>') }} />
                         ))}
                       </ul>
                     );
@@ -635,7 +693,8 @@ export default function ProcurementAssistant({
                       dangerouslySetInnerHTML={{
                         __html: paragraph
                           .replace(/\*\*(.*?)\*\*/g, '<strong class="text-white">$1</strong>')
-                          .replace(/`(.*?)`/g, '<code class="bg-black/30 px-1 rounded text-[#B7F34A]">$1</code>'),
+                          .replace(/`(.*?)`/g, '<code class="bg-black/30 px-1 rounded text-[#B7F34A]">$1</code>')
+                          .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-[#B7F34A] underline font-semibold hover:text-white">$1</a>'),
                       }}
                     />
                   );
@@ -649,7 +708,6 @@ export default function ProcurementAssistant({
                     const mat = card.material;
                     const matId = "id" in mat ? mat.id : mat.materialId;
                     const matName = getMaterialName(mat);
-                    const matType = getMaterialType(mat);
                     const availableT = "availableT" in mat ? mat.availableT : mat.quantityT;
                     const unitPrice = ("pricePerT" in mat ? mat.pricePerT : undefined) ?? 800;
                     const projectLocation: string =
@@ -658,7 +716,6 @@ export default function ProcurementAssistant({
                         : "location" in mat && typeof mat.location === "string"
                         ? mat.location
                         : "Bengaluru";
-                    const media = materialMediaFor(matType);
                     const matchRationale =
                       (card.candidate.advantages && card.candidate.advantages[0]) ||
                       card.candidate.summary ||
@@ -672,11 +729,14 @@ export default function ProcurementAssistant({
                       >
                         {/* Top: Image & Key Metrics */}
                         <div className="flex gap-3">
-                          <img
-                            src={media.src}
-                            alt={matName}
-                            className="size-16 rounded-lg object-cover border border-white/10 shrink-0"
-                          />
+                          <div className="size-16 rounded-lg overflow-hidden border border-white/10 shrink-0">
+                            <MaterialCoverImage
+                              material={mat}
+                              compact
+                              alt={matName}
+                              className="size-full object-cover"
+                            />
+                          </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">
                               <span className="font-mono text-xs text-[#B7F34A] font-bold">
@@ -835,6 +895,14 @@ export default function ProcurementAssistant({
                       className="bg-[#B7F34A] text-[#101913] hover:bg-[#a3e239] font-bold text-xs h-9 px-4"
                     >
                       {isPlacingRequest ? "Registering Request..." : "Confirm & Place Formal Requisition"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => handleSaveAsDraft(msg.orderConfirmation!)}
+                      disabled={isPlacingRequest || confirmationQuantity <= 0}
+                      className="border-[#B7F34A]/50 bg-black/40 text-[#B7F34A] hover:bg-[#B7F34A]/10 font-bold text-xs h-9 px-4"
+                    >
+                      Save as Draft
                     </Button>
                     <Link
                       to={`/app/receiver/demand`}

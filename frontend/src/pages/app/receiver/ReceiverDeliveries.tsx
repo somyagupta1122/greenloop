@@ -4,7 +4,8 @@ import StatusBadge from "@/components/greenloop/StatusBadge";
 import VerificationDetails from "@/components/greenloop/VerificationDetails";
 import WorkflowPageHeader from "@/components/greenloop/WorkflowPageHeader";
 import Button from "@/components/ui/button/Button";
-import { ambientMedia, materialMediaFor } from "@/config/appMedia";
+import { ambientMedia } from "@/config/appMedia";
+import { MaterialCoverImage, getMaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { useAuth } from "@/context/AuthContext.helpers";
 import type { Evidence } from "@shared/domain/types";
 import { TruckDelivery } from "@/icons";
@@ -108,15 +109,16 @@ export default function ReceiverDeliveries({ embedded = false, bookingId, onReco
                   key={booking.id}
                   className="overflow-hidden border border-steel-200 bg-white shadow-xs transition-colors hover:border-steel-400 dark:border-steel-800 dark:bg-white/[0.02] dark:hover:border-steel-600 rounded-surface"
                 >
-                  <VerificationDetails enabled={embedded} image={materialMediaFor(material?.type ?? "concrete").src} name={material?.type ?? ""} status={t("verificationCards.awaiting")}>
+                  <VerificationDetails enabled={embedded} image={getMaterialCoverImage(material) || ""} name={material?.type ?? ""} status={t("verificationCards.awaiting")}>
                   <div className="gl-card-pad">
                     <div className="grid gap-card md:grid-cols-[10rem_1fr]">
-                      <img
-                        src={materialMediaFor(material?.type ?? "concrete").src}
-                        alt=""
-                        loading="lazy"
-                        className="h-28 w-full rounded-md border border-steel-200 object-cover md:h-full md:min-h-28 dark:border-steel-800"
-                      />
+                      <div className="h-28 w-full overflow-hidden rounded-md border border-steel-200 md:h-full md:min-h-28 dark:border-steel-800">
+                        <MaterialCoverImage
+                          material={material ?? { id: booking.materialId }}
+                          alt=""
+                          className="size-full object-cover"
+                        />
+                      </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-3">
                           <StatusBadge status="confirmed" size="sm" />

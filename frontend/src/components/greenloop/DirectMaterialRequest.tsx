@@ -5,7 +5,7 @@ import type { ProviderMaterialListing } from "@shared/domain/types";
 import { useModal } from "@/hooks/useModal";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { materialTypeLabel } from "@/utils";
-import { useState, type FormEvent } from "react";
+import { useState, useEffect, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
@@ -16,6 +16,8 @@ interface DirectMaterialRequestProps {
   initialNotes?: string;
   buttonLabel?: string;
   buttonClassName?: string;
+  isOpen?: boolean;
+  onClose?: () => void;
 }
 
 export default function DirectMaterialRequest({
@@ -25,12 +27,19 @@ export default function DirectMaterialRequest({
   initialNotes,
   buttonLabel,
   buttonClassName,
+  isOpen: controlledIsOpen,
+  onClose: controlledOnClose,
 }: DirectMaterialRequestProps) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { addDemandAction } = useGreenLoopStore();
-  const { isOpen, openModal, closeModal } = useModal();
+  const { isOpen: internalIsOpen, openModal, closeModal: internalCloseModal } = useModal();
   const navigate = useNavigate();
+
+  const isControlled = controlledIsOpen !== undefined;
+  const isModalOpen = isControlled ? controlledIsOpen : internalIsOpen;
+  const closeModal = isControlled ? (controlledOnClose || (() => {})) : internalCloseModal;
+
   const defaultQty = initialQuantity !== undefined
     ? String(Math.min(listing.availableT, Number(initialQuantity) || listing.availableT))
     : String(listing.availableT);
@@ -50,6 +59,16 @@ export default function DirectMaterialRequest({
   const [error, setError] = useState("");
   const [submittedDemand, setSubmittedDemand] = useState<{ id: string } | null>(null);
 
+  useEffect(() => {
+    if (controlledIsOpen) {
+      setQuantity(defaultQty);
+      setDate(recommendedDate);
+      if (initialNotes) setNotes(initialNotes);
+      setError("");
+      setSubmittedDemand(null);
+    }
+  }, [controlledIsOpen, defaultQty, recommendedDate, initialNotes]);
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (saving) return;
@@ -68,22 +87,24 @@ export default function DirectMaterialRequest({
   const field = "mt-1 min-h-11 w-full rounded-control border border-steel-300 bg-white px-3 text-sm text-ink-900 dark:border-steel-700 dark:bg-ink-900 dark:text-white";
   return (
     <>
-      <button
-      type="button"
-      className={buttonClassName || "mt-6 inline-flex min-h-11 items-center justify-center rounded-control bg-loop-700 px-5 text-sm font-semibold text-white hover:bg-loop-800 disabled:opacity-50"}
-      disabled={listing.availableT <= 0}
-      onClick={() => {
-        setQuantity(defaultQty);
-        setDate(recommendedDate);
-        if (initialNotes) setNotes(initialNotes);
-        setError("");
-        setSubmittedDemand(null);
-        openModal();
-      }}
-    >
-      {buttonLabel || t("directRequest.open")}
-    </button>
-    <Modal isOpen={isOpen} onClose={() => { if (!saving) closeModal(); }} className="mx-4 max-w-lg gl-card-pad" showCloseButton={false}>
+      {!isControlled && (
+        <button
+          type="button"
+          className={buttonClassName || "mt-6 inline-flex min-h-11 items-center justify-center rounded-control bg-loop-700 px-5 text-sm font-semibold text-white hover:bg-loop-800 disabled:opacity-50"}
+          disabled={listing.availableT <= 0}
+          onClick={() => {
+            setQuantity(defaultQty);
+            setDate(recommendedDate);
+            if (initialNotes) setNotes(initialNotes);
+            setError("");
+            setSubmittedDemand(null);
+            openModal();
+          }}
+        >
+          {buttonLabel || t("directRequest.open")}
+        </button>
+      )}
+      <Modal isOpen={isModalOpen} onClose={() => { if (!saving) closeModal(); }} className="mx-4 max-w-lg gl-card-pad" showCloseButton={false}>
       {submittedDemand ? (
         <div className="py-2 text-center">
           <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">

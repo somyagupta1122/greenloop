@@ -2,6 +2,7 @@ import PageMeta from "@/components/common/PageMeta";
 import AdvancedImpactPanel from "@/components/monetization/AdvancedImpactPanel";
 import { ProjectStatusChip } from "@/components/greenloop/AppExploration";
 import { materialMedia } from "@/components/greenloop/AppExploration.helpers";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import CapacityBar from "@/components/greenloop/CapacityBar";
 import EventLog from "@/components/greenloop/EventLog";
 import { MediaPanel } from "@/components/greenloop/kit";
@@ -911,7 +912,7 @@ function ReceiverDashboard() {
               return (
                 <li key={booking.id} className="flex items-center gap-2.5 border border-steel-200 p-2 dark:border-steel-800">
                   <span className="size-11 shrink-0 overflow-hidden border border-steel-200 bg-steel-100 dark:border-steel-800 dark:bg-steel-900">
-                    <img src={materialMediaFor(material?.type ?? "").src} alt={materialMediaFor(material?.type ?? "").alt} className="size-full object-cover" />
+                    <MaterialCoverImage material={material} compact className="size-full object-cover" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-bold text-ink-900 dark:text-white">{booking.tonnesT.toFixed(1)} t {materialTypeLabel(material?.type ?? "")}</p>

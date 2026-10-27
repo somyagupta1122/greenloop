@@ -1,8 +1,6 @@
 import PageMeta from "@/components/common/PageMeta";
-import { useGreeting } from "@/components/greenloop/AppExploration.helpers";
 import { PageMotion, RevealItem } from "@/components/greenloop/kit";
 import { ambientMedia, materialMediaFor } from "@/config/appMedia";
-import { useAuth } from "@/context/AuthContext.helpers";
 import { BoxMoving, CheckCircleIcon, TaskIcon, TruckDelivery } from "@/icons";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { motion, useReducedMotion } from "motion/react";
@@ -19,16 +17,16 @@ type HomeCard = {
 
 function ActivityCard({ icon, label, value, detail, to, image }: { icon: ReactNode; label: string; value: string; detail: string; to: string; image: HomeCard["image"] }) {
   return (
-    <Link to={to} className="group relative isolate flex min-h-[58px] min-w-0 items-center gap-2 overflow-hidden rounded-xl border border-white/75 bg-[#e9ede6] p-2 shadow-[0_12px_32px_rgba(10,35,22,0.18)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_38px_rgba(10,35,22,0.28)] dark:border-white/10 dark:bg-[#17241b] sm:gap-2.5 sm:p-2.5">
+    <Link to={to} className="group relative isolate flex min-h-[52px] min-w-0 items-center gap-2 overflow-hidden rounded-xl border border-white/75 bg-[#e9ede6] p-2 shadow-[0_10px_28px_rgba(10,35,22,0.18)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(10,35,22,0.28)] dark:border-white/10 dark:bg-[#17241b] sm:gap-2.5 sm:p-2">
       <img src={image.src} alt="" aria-hidden="true" loading="lazy" className="absolute inset-0 z-0 size-full object-cover transition-transform duration-700 group-hover:scale-105" />
-      <span className="pointer-events-none absolute inset-y-0 start-0 z-[1] w-[62%] bg-gradient-to-r from-[#f4f7ef]/85 via-[#f4f7ef]/55 to-transparent dark:from-[#17241b]/85 dark:via-[#17241b]/55 dark:to-transparent" aria-hidden="true" />
-      <span className="relative z-10 flex size-8 shrink-0 items-center justify-center rounded-lg border border-white/90 bg-white text-[#16733d] shadow-sm dark:border-white/15 dark:bg-[#263c2e] dark:text-[#a6c7ad]" aria-hidden="true">{icon}</span>
+      <span className="pointer-events-none absolute inset-y-0 start-0 z-[1] w-[64%] bg-gradient-to-r from-[#f4f7ef]/90 via-[#f4f7ef]/60 to-transparent dark:from-[#17241b]/90 dark:via-[#17241b]/60 dark:to-transparent" aria-hidden="true" />
+      <span className="relative z-10 flex size-7 shrink-0 items-center justify-center rounded-lg border border-white/90 bg-white text-[#16733d] shadow-sm dark:border-white/15 dark:bg-[#263c2e] dark:text-[#a6c7ad]" aria-hidden="true">{icon}</span>
       <span className="relative z-10 min-w-0">
-        <span className="block font-archivo text-lg font-bold leading-5 tracking-tight text-[#14271a] drop-shadow-[0_1px_1px_rgba(255,255,255,.85)] dark:text-white dark:drop-shadow-[0_1px_2px_rgba(0,0,0,.65)] sm:text-xl">{value}</span>
-        <span className="block truncate text-[9px] font-bold leading-3 text-[#263b2c] drop-shadow-[0_1px_1px_rgba(255,255,255,.8)] dark:text-[#f0f4ef] dark:drop-shadow-[0_1px_2px_rgba(0,0,0,.65)] sm:text-[10px]">{label}</span>
-        <span className="mt-0.5 block truncate text-[8px] font-semibold leading-3 text-[#28613c] drop-shadow-[0_1px_1px_rgba(255,255,255,.8)] transition-colors group-hover:text-[#174b2c] dark:text-[#b9d9bf] dark:drop-shadow-[0_1px_2px_rgba(0,0,0,.65)] sm:text-[9px]">{detail}</span>
+        <span className="block font-archivo text-base font-bold leading-tight tracking-tight text-[#14271a] drop-shadow-[0_1px_1px_rgba(255,255,255,.85)] dark:text-white dark:drop-shadow-[0_1px_2px_rgba(0,0,0,.65)] sm:text-lg">{value}</span>
+        <span className="block truncate text-[9px] font-bold leading-3 text-[#263b2c] drop-shadow-[0_1px_1px_rgba(255,255,255,.8)] dark:text-[#f0f4ef] dark:drop-shadow-[0_1px_2px_rgba(0,0,0,.65)] sm:text-[9.5px]">{label}</span>
+        <span className="mt-0.5 block truncate text-[7.5px] font-semibold leading-3 text-[#28613c] drop-shadow-[0_1px_1px_rgba(255,255,255,.8)] transition-colors group-hover:text-[#174b2c] dark:text-[#b9d9bf] dark:drop-shadow-[0_1px_2px_rgba(0,0,0,.65)] sm:text-[8px]">{detail}</span>
       </span>
-      <span className="absolute bottom-2 end-2 z-10 flex size-7 items-center justify-center rounded-full border border-white/90 bg-white/95 text-sm text-[#263b2c] shadow-sm transition-transform group-hover:translate-x-0.5 dark:border-white/20 dark:bg-[#15251b] dark:text-white" aria-hidden="true">→</span>
+      <span className="absolute bottom-2 end-2 z-10 flex size-5 sm:size-5.5 items-center justify-center rounded-full border border-white/90 bg-white/95 text-xs text-[#263b2c] shadow-sm transition-transform group-hover:translate-x-0.5 dark:border-white/20 dark:bg-[#15251b] dark:text-white" aria-hidden="true">→</span>
     </Link>
   );
 }
@@ -54,9 +52,6 @@ function ShortcutCard({ title, description, action, to, image }: HomeCard) {
 
 export default function Explore() {
   const { dataset } = useGreenLoopStore();
-  const { user } = useAuth();
-  const greeting = useGreeting();
-  const firstName = user?.name?.trim().split(/\s+/)[0];
   const activeAllocations = dataset.allocations.filter((allocation) => allocation.status !== "cancelled");
   const activeListings = dataset.materials.filter((material) => material.status !== "verified" && material.status !== "cancelled" && material.status !== "dispatched").length;
   const pendingMatches = dataset.materials.filter((material) =>
@@ -91,7 +86,7 @@ export default function Explore() {
       <PageMeta title="Home | GreenLoop" description="Offer recovered construction materials and track their journey through GreenLoop." />
 
       <section
-        className="provider-home-hero relative isolate flex min-h-[520px] flex-col overflow-hidden bg-[#102218] text-white sm:min-h-[500px] lg:min-h-[480px]"
+        className="provider-home-hero relative isolate flex min-h-[380px] flex-col justify-between overflow-hidden bg-[#102218] text-white sm:min-h-[360px] lg:min-h-[350px]"
         aria-labelledby="provider-home-title"
       >
         <motion.video
@@ -107,38 +102,19 @@ export default function Explore() {
         />
         <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#07150c]/90 via-[#0b1d12]/65 to-[#111b12]/10" aria-hidden="true" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#08170d]/95 via-transparent to-[#07120b]/25" aria-hidden="true" />
-        <div className="relative z-10 mx-auto flex w-full max-w-[1600px] flex-col px-5 pb-4 pt-20 sm:px-8 sm:pb-5 sm:pt-24 lg:px-10 lg:pb-4 lg:pt-20 xl:px-12">
+        <div className="relative z-10 mx-auto flex w-full max-w-[1600px] flex-col justify-between px-5 pb-4 pt-[74px] sm:px-8 sm:pb-5 sm:pt-[78px] lg:px-10 lg:pb-4 lg:pt-[82px] xl:px-12 xl:pt-[84px]">
           <div className="flex flex-col">
-            <p className="flex items-center gap-2 text-lg font-bold leading-6 text-white sm:text-xl">
-              <span className="flex size-6 items-center justify-center rounded-full bg-[#65df81] text-[#0c3319]" aria-hidden="true">↻</span>
-              {greeting}{firstName ? `, ${firstName}` : ""}.
-            </p>
-            <h1 id="provider-home-title" className="mt-2.5 max-w-[720px] font-archivo text-[clamp(2rem,3.5vw,3rem)] font-bold leading-[1.04] tracking-[-0.04em] [overflow-wrap:normal] text-white drop-shadow-[0_4px_20px_rgba(0,0,0,.32)]">
+            <h1 id="provider-home-title" className="max-w-[720px] font-archivo text-[clamp(1.85rem,3.2vw,2.75rem)] font-bold leading-[1.05] tracking-[-0.04em] [overflow-wrap:normal] text-white drop-shadow-[0_4px_20px_rgba(0,0,0,.32)]">
               Turning construction waste{" "}
               <span className="text-[#75e98b]">into opportunities.</span>
             </h1>
-            <Link to="/app/materials/new" className="mt-3 inline-flex min-h-9 w-fit items-center gap-2 rounded-xl border border-[#8bf1a0]/45 bg-[#1f8e4e] px-5 text-sm font-bold text-white shadow-[0_10px_30px_rgba(4,50,21,.32)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#26a65a] hover:shadow-[0_14px_34px_rgba(4,50,21,.42)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8bf1a0]">
-              Offer Material <span aria-hidden="true">→</span>
-            </Link>
-
-            <div className="mt-3 grid max-w-4xl grid-cols-2 gap-x-4 gap-y-2 border-t border-white/20 pt-2.5 sm:grid-cols-4 sm:gap-5">
-              {[
-                { icon: <BoxMoving className="size-5" />, title: "Find Materials", detail: "From verified providers", to: "/app/receiver/providers" },
-                { icon: <TaskIcon className="size-5" />, title: "Manage Demands", detail: "For your projects", to: "/app/receiver/demand" },
-                { icon: <TruckDelivery className="size-5" />, title: "Track Orders", detail: "End-to-end visibility", to: "/app/bookings" },
-                { icon: <CheckCircleIcon className="size-5" />, title: "Recover Value", detail: "For a greener future", to: "/app/materials/new" },
-              ].map((item) => (
-                <Link key={item.title} to={item.to} className="group/item flex min-w-0 items-center gap-2.5 transition hover:translate-x-0.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#77ed8d] bg-[#07371d]/55 text-[#83f397] shadow-[0_0_22px_rgba(90,243,125,.18)] group-hover/item:bg-[#0f4e2b] transition-colors">{item.icon}</span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold text-white sm:text-sm group-hover/item:text-[#75e98b] transition-colors">{item.title}</span>
-                    <span className="mt-0.5 block truncate text-[10px] text-white/65 sm:text-xs">{item.detail}</span>
-                  </span>
-                </Link>
-              ))}
+            <div className="mt-2.5 flex items-center gap-3">
+              <Link to="/app/materials/new" className="inline-flex min-h-8 sm:min-h-9 w-fit items-center gap-2 rounded-xl border border-[#8bf1a0]/45 bg-[#1f8e4e] px-4 sm:px-5 text-xs sm:text-sm font-bold text-white shadow-[0_10px_30px_rgba(4,50,21,.32)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#26a65a] hover:shadow-[0_14px_34px_rgba(4,50,21,.42)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8bf1a0]">
+                Offer Material <span aria-hidden="true">→</span>
+              </Link>
             </div>
           </div>
-          <section aria-label="Provider activity" className="relative z-10 mt-5">
+          <section aria-label="Provider activity" className="relative z-10 mt-4 sm:mt-5">
             <div className="mb-1 flex justify-end px-1">
               <Link to="/app/dashboard" className="text-[9px] font-semibold text-white/80 underline decoration-white/35 underline-offset-4 transition hover:text-[#8bf1a0] sm:text-[10px]">View dashboard <span aria-hidden="true">→</span></Link>
             </div>
@@ -147,19 +123,19 @@ export default function Explore() {
               <ActivityCard icon={<TaskIcon className="size-4" />} label="Pending Matches" value={String(pendingMatches)} detail="Find a receiver" to="/app/market-demand?view=receivers" image={ambientMedia.authYard} />
               <ActivityCard icon={<TruckDelivery className="size-4" />} label="Active Transactions" value={String(activeTransactions)} detail="Review bookings" to="/app/bookings" image={ambientMedia.authTruck} />
               <ActivityCard icon={<CheckCircleIcon className="size-4" />} label="Material Reused" value={`${materialReusedT.toFixed(1)} t`} detail="View impact" to="/app/dashboard" image={ambientMedia.surveyHero} />
-              <Link to="/app/dashboard" className="group relative flex min-h-[58px] min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#78db8d]/45 bg-[#0c2918]/90 p-2 text-white shadow-[0_12px_32px_rgba(4,26,13,.24)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-[#94f2a6] hover:bg-[#10351e]/95 sm:p-2.5">
+              <Link to="/app/dashboard" className="group relative flex min-h-[52px] min-w-0 items-center justify-between gap-2 overflow-hidden rounded-xl border border-[#78db8d]/45 bg-[#0c2918]/90 p-2 text-white shadow-[0_10px_28px_rgba(4,26,13,.24)] backdrop-blur-xl transition duration-300 hover:-translate-y-1 hover:border-[#94f2a6] hover:bg-[#10351e]/95 sm:p-2">
                 <span className="relative z-10 min-w-0">
-                  <span className="block text-[8px] font-bold uppercase tracking-[0.14em] text-white/65">Your Impact</span>
-                  <span className="mt-0.5 block truncate font-archivo text-base font-bold tracking-tight sm:text-lg">{materialReusedT.toFixed(1)} tonnes</span>
-                  <span className="block text-[8px] text-white/70">Material recovered</span>
-                  <span className="mt-0.5 block truncate text-[8px] font-semibold text-[#8cf19e]">Keep making a difference <span aria-hidden="true">→</span></span>
+                  <span className="block text-[7.5px] font-bold uppercase tracking-[0.14em] text-white/65">Your Impact</span>
+                  <span className="mt-0.5 block truncate font-archivo text-sm font-bold tracking-tight sm:text-base">{materialReusedT.toFixed(1)} tonnes</span>
+                  <span className="block text-[7.5px] text-white/70">Material recovered</span>
+                  <span className="mt-0.5 block truncate text-[7.5px] font-semibold text-[#8cf19e]">Keep making a difference <span aria-hidden="true">→</span></span>
                 </span>
-                <span className="flex h-8 shrink-0 items-end gap-1 opacity-90" aria-label={`${verifiedRecords.length} verified material recovery records`}>
+                <span className="flex h-7 shrink-0 items-end gap-1 opacity-90" aria-label={`${verifiedRecords.length} verified material recovery records`}>
                   {Array.from({ length: 6 }, (_, index) => {
                     const record = verifiedRecords[index];
                     const height = record && maxVerifiedT > 0
-                      ? Math.max(7, Math.round((record.acceptedT / maxVerifiedT) * 28))
-                      : 7;
+                      ? Math.max(6, Math.round((record.acceptedT / maxVerifiedT) * 22))
+                      : 6;
                     return <span key={record?.id ?? `empty-${index}`} className="w-1 rounded-t-sm bg-gradient-to-t from-[#32a852] to-[#9af5a4]" style={{ height: `${height}px` }} />;
                   })}
                 </span>

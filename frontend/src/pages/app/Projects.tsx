@@ -40,7 +40,7 @@ export default function Projects() {
   const [filter, setFilter] = useState<ProjectFilter>("all");
   const [query, setQuery] = useState("");
 
-  const rows = useMemo(() => dataset.projects.map((project: Project) => {
+  const rows = useMemo(() => dataset.projects.filter((p) => p.isOwner !== false).map((project: Project) => {
     const materials = dataset.materials.filter((material) => material.projectId === project.id);
     const materialIds = new Set(materials.map((material) => material.id));
     const surveyedT = materials.reduce((total, material) => total + material.quantityT, 0);

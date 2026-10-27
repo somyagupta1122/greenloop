@@ -211,13 +211,16 @@ export function openDatabase(dataDir) {
     );
     CREATE INDEX IF NOT EXISTS sponsored_active_time ON sponsored_placements(status,expires_at);
     CREATE TABLE IF NOT EXISTS auction_participants (
-      auction_id TEXT NOT NULL REFERENCES auctions(id), receiver_user_id TEXT NOT NULL, payment_attempt_id TEXT NOT NULL,
+      auction_id TEXT NOT NULL REFERENCES auctions(id), receiver_user_id TEXT NOT NULL, payment_attempt_id TEXT,
       status TEXT NOT NULL CHECK(status IN ('pending','paid','failed')), joined_at TEXT NOT NULL, paid_at TEXT,
       PRIMARY KEY(auction_id,receiver_user_id)
     );
   `);
   const auctionColumns = new Set(db.prepare('PRAGMA table_info(auctions)').all().map(column => column.name));
-  if (!auctionColumns.has('hosting_payment_status')) db.exec("ALTER TABLE auctions ADD COLUMN hosting_payment_status TEXT NOT NULL DEFAULT 'paid' CHECK(hosting_payment_status IN ('pending','paid','refunded'))");
+  if (!auctionColumns.has('hosting_payment_status')) db.exec("ALTER TABLE auctions ADD COLUMN hosting_payment_status TEXT NOT NULL DEFAULT 'paid' CHECK(hosting_payment_status IN ('pending','paid','refunded','failed'))");
   if (!auctionColumns.has('hosting_refundable')) db.exec('ALTER TABLE auctions ADD COLUMN hosting_refundable INTEGER NOT NULL DEFAULT 0 CHECK(hosting_refundable IN (0,1))');
+  if (!auctionColumns.has('is_published')) db.exec('ALTER TABLE auctions ADD COLUMN is_published INTEGER NOT NULL DEFAULT 1 CHECK(is_published IN (0,1))');
+  if (!auctionColumns.has('participation_fee_minor')) db.exec('ALTER TABLE auctions ADD COLUMN participation_fee_minor INTEGER DEFAULT NULL');
+  if (!auctionColumns.has('auto_publish')) db.exec('ALTER TABLE auctions ADD COLUMN auto_publish INTEGER NOT NULL DEFAULT 1 CHECK(auto_publish IN (0,1))');
   return db;
 }

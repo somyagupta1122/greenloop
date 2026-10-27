@@ -11,12 +11,12 @@ import { Modal } from "@/components/ui/modal";
 import { ambientVideo, materialMediaFor } from "@/config/appMedia";
 import { useAuth } from "@/context/AuthContext.helpers";
 import { contextualMatch } from "@shared/domain/capacity";
-import { type GeoPoint, type MaterialTypeKey } from "@shared/domain/types";
+import { type GeoPoint, type MaterialTypeKey, type DemandRecord } from "@shared/domain/types";
 import { CalenderIcon, FileIcon, MapIcon } from "@/icons";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { cn, formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { Link } from "react-router";
@@ -37,7 +37,18 @@ const requestInputClass = "mt-1.5 block h-10 w-full min-w-0 rounded-lg border bo
 
 export default function Demand() {
   const { t } = useTranslation();
-  const { dataset, addDemandAction, saveDemandDraftAction, acceptOfferAction, declineOfferAction, cancelDemandAction, addCapacityAction, updateCapacityAction } = useGreenLoopStore();
+  const {
+    dataset,
+    addDemandAction,
+    saveDemandDraftAction,
+    deleteDemandDraftAction,
+    updateDemandAction,
+    acceptOfferAction,
+    declineOfferAction,
+    cancelDemandAction,
+    addCapacityAction,
+    updateCapacityAction,
+  } = useGreenLoopStore();
   const { user } = useAuth();
   const receiverId = user?.receiverId ?? "";
   const [searchParams] = useSearchParams();
@@ -62,6 +73,8 @@ export default function Demand() {
   const [notes, setNotes] = useState("");
   const [sentMessage, setSentMessage] = useState("");
   const [customName, setCustomName] = useState("");
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"all" | "active" | "drafts">(() => (searchParams.get("tab") === "drafts" ? "drafts" : "all"));
   const typeValue = type === CUSTOM_TYPE ? normalizeCustomType(customName) : type;
   const addressSources = [...new Set([
     user?.location,
@@ -70,7 +83,19 @@ export default function Demand() {
     ...dataset.demands.filter((item) => item.receiverId === receiverId).map((item) => item.location),
   ].filter(Boolean) as string[])];
 
-  const receiverDemands = dataset.demands?.filter((d) => d.receiverId === receiverId && !d.auctionId) ?? [];
+  const isOwnDemand = (d: DemandRecord) => {
+    if (d.auctionId) return false;
+    if (receiverId && d.receiverId === receiverId) return true;
+    if (d.isOwner) return true;
+    if (user?.id && d.ownerId === user.id) return true;
+    if (user?.receiverId && d.receiverId === user.receiverId) return true;
+    return false;
+  };
+
+  const receiverDemands = dataset.demands?.filter(isOwnDemand) ?? [];
+  const activeDemands = receiverDemands.filter((d) => d.status !== "DRAFT");
+  const draftDemands = receiverDemands.filter((d) => d.status === "DRAFT");
+  const displayedDemands = activeTab === "drafts" ? draftDemands : activeTab === "active" ? activeDemands : receiverDemands;
 
   useEffect(() => {
     if (searchParams.get("capacity") === "1") window.setTimeout(() => document.getElementById("receiving-capacity")?.scrollIntoView({ behavior: "smooth" }), 0);
@@ -117,6 +142,26 @@ export default function Demand() {
       return;
     }
     setError("");
+
+    if (editingDraftId) {
+      const ok = await updateDemandAction(editingDraftId, {
+        materialType: typeValue,
+        requiredT: Number(requiredT),
+        period: period || "Q4 2026",
+        location: location || user?.organization || "Receiving facility",
+        notes,
+        status: "OPEN",
+        ...(budgetPerT !== "" ? { budgetPerT: Number(budgetPerT) } : {}),
+        ...(geo ? { geo } : {}),
+      });
+      if (!ok) return;
+      setIsAdding(false);
+      setEditingDraftId(null);
+      setSentMessage("Draft requisition published to network!");
+      setRequiredT(""); setPeriod(""); setNotes(""); setBudgetPerT("");
+      return;
+    }
+
     const demand = await addDemandAction({
       receiverId,
       materialType: typeValue,
@@ -148,6 +193,26 @@ export default function Demand() {
       return;
     }
     setError("");
+
+    if (editingDraftId) {
+      const ok = await updateDemandAction(editingDraftId, {
+        materialType: typeValue,
+        requiredT: Number(requiredT),
+        period,
+        location: location || user?.organization || "Receiving facility",
+        notes,
+        status: "DRAFT",
+        ...(budgetPerT !== "" ? { budgetPerT: Number(budgetPerT) } : {}),
+        ...(geo ? { geo } : {}),
+      });
+      if (!ok) return;
+      setIsAdding(false);
+      setEditingDraftId(null);
+      setSentMessage("Draft updated successfully.");
+      setRequiredT(""); setPeriod(""); setNotes(""); setBudgetPerT("");
+      return;
+    }
+
     const draft = await saveDemandDraftAction({
       receiverId,
       materialType: typeValue,
@@ -161,7 +226,53 @@ export default function Demand() {
     });
     if (!draft) return;
     setIsAdding(false);
+    setSentMessage("Draft saved to workspace.");
     setRequiredT(""); setPeriod(""); setNotes(""); setBudgetPerT("");
+  };
+
+  const openEditDraft = (draft: DemandRecord) => {
+    setEditingDraftId(draft.id);
+    if (draft.materialType in TYPE_LABEL) {
+      setType(draft.materialType as MaterialTypeKey);
+      setCustomName("");
+    } else {
+      setType(CUSTOM_TYPE);
+      setCustomName(draft.materialType);
+    }
+    setRequiredT(String(draft.requiredT));
+    setPeriod(draft.period || defaultNeededDate());
+    setBudgetPerT(draft.budgetPerT != null ? String(draft.budgetPerT) : "");
+    setLocation(draft.location || user?.location || "Main Receiving Facility");
+    setNotes(draft.notes || "");
+    setGeo(draft.geo);
+    setIsAdding(true);
+  };
+
+  const handlePublishDraft = async (demandId: string) => {
+    try {
+      const ok = await updateDemandAction(demandId, { status: "OPEN" });
+      if (ok) {
+        setSentMessage("Draft published successfully as active requisition!");
+        setTimeout(() => setSentMessage(""), 4000);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to publish draft";
+      setError(msg);
+    }
+  };
+
+  const handleDeleteDraft = async (demandId: string) => {
+    if (!window.confirm("Are you sure you want to discard this draft?")) return;
+    try {
+      const ok = await deleteDemandDraftAction(demandId);
+      if (ok) {
+        setSentMessage("Draft removed.");
+        setTimeout(() => setSentMessage(""), 3000);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to delete draft";
+      setError(msg);
+    }
   };
 
   const calculateCoveredT = (demandId: string) => {
@@ -173,50 +284,133 @@ export default function Demand() {
   const totalReceivedT = receiverDemands.reduce((sum, demand) => sum + calculateCoveredT(demand.id), 0);
   const overallCoverage = totalRequestedT > 0 ? Math.min(100, Math.round(totalReceivedT / totalRequestedT * 100)) : 0;
 
+  const summaryMetrics = useMemo(() => [
+    {
+      label: "Active Requests",
+      value: activeDemands.length,
+      subtext: "Published & matching",
+      icon: (
+        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="5" />
+          <circle cx="12" cy="12" r="1" fill="currentColor" />
+        </svg>
+      ),
+    },
+    {
+      label: "Saved Drafts",
+      value: draftDemands.length,
+      subtext: "Ready to publish",
+      icon: (
+        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="16" y1="13" x2="8" y2="13" />
+          <line x1="16" y1="17" x2="8" y2="17" />
+          <polyline points="10 9 9 9 8 9" />
+        </svg>
+      ),
+    },
+    {
+      label: "Material Requested",
+      value: `${totalRequestedT.toLocaleString("en-IN", { maximumFractionDigits: 1 })} t`,
+      subtext: "Total volume needed",
+      icon: (
+        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+          <line x1="12" y1="22.08" x2="12" y2="12" />
+        </svg>
+      ),
+    },
+    {
+      label: "Average Coverage",
+      value: `${overallCoverage}%`,
+      subtext: "Fulfilled / confirmed",
+      icon: (
+        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <polyline points="9 12 11 14 15 10" />
+        </svg>
+      ),
+    },
+  ], [activeDemands.length, draftDemands.length, totalRequestedT, overallCoverage]);
+
   return (
     <div className="relative min-h-screen bg-[#f6f5f0] pb-16 text-[#26342b] dark:bg-[#101913] dark:text-[#f2f3ef]">
       <PageMeta title="Request Material | GreenLoop" description="Publish material requirements and receiving capacity for your facility." />
       <section className="relative">
         <VideoPanel
           video={ambientVideo.receiverDemand}
-          aspect="min-h-[330px] sm:min-h-[360px] lg:min-h-[385px]"
+          aspect="min-h-[250px] sm:min-h-[265px] lg:min-h-[285px]"
           className="rounded-none border-0 shadow-none"
-          scrim="bg-gradient-to-r from-[#10251a]/95 via-[#10251a]/75 to-[#10251a]/30"
+          scrim="bg-gradient-to-r from-[#0d2217]/95 via-[#0e2418]/82 to-[#10251a]/40"
         >
-          <div className="relative z-10 flex h-full flex-col justify-center px-5 pb-8 pt-20 sm:px-9 sm:pt-24 lg:px-12 xl:px-16">
-            <p className="w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d8e5d9] backdrop-blur-sm sm:text-xs">Receiver operations</p>
-            <div className="mt-3 flex flex-wrap items-end justify-between gap-6">
-              <div className="max-w-2xl">
-                <h1 className="font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-[3.5rem]">Request <span className="text-[#6ee584]">Material</span></h1>
-              </div>
-              <button
-                type="button"
-                id="request-material-btn"
-                onClick={() => { setIsAdding(true); setSentMessage(""); }}
-                className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/70 bg-[#062b20]/90 px-3.5 text-[11px] font-medium text-white shadow-md backdrop-blur-sm transition hover:border-white hover:bg-[#0b3b2d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                <span aria-hidden="true" className="text-base leading-none">+</span>
-                Request material
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
-            <div className="mt-5 flex flex-wrap gap-x-8 gap-y-2 text-white">
-              <div><p className="font-archivo text-xl font-bold">{receiverDemands.length}</p><p className="text-[11px] text-white/75">Requests published</p></div>
-              <div><p className="font-archivo text-xl font-bold">{totalRequestedT.toLocaleString("en-IN", { maximumFractionDigits: 1 })} t</p><p className="text-[11px] text-white/75">Material requested</p></div>
-              <div><p className="font-archivo text-xl font-bold">{overallCoverage}%</p><p className="text-[11px] text-white/75">Average coverage</p></div>
+          <div className="relative z-10 mx-auto flex h-full max-w-[1120px] flex-col justify-end px-4 pb-12 pt-16 sm:px-6 sm:pb-14 sm:pt-18 lg:pb-16 lg:pt-20">
+            <span className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-[#12251b]/50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#d2dfd2] backdrop-blur-sm sm:text-xs">
+              <span className="size-1.5 rounded-full bg-[#75e98b]" />
+              Receiver operations
+            </span>
+            <div className="mt-2.5 max-w-2xl">
+              <h1 className="font-archivo text-3xl font-bold tracking-tight text-white drop-shadow-sm sm:text-4xl lg:text-[42px] leading-[1.1]">
+                Request <span className="text-[#6ee584]">Material</span>
+              </h1>
+              <p className="mt-1 text-xs text-white/75 sm:text-sm">
+                Publish material requirements and match directly with active recovery projects.
+              </p>
             </div>
           </div>
         </VideoPanel>
+
+        {/* Compact summary cards overlapping the bottom of the hero */}
+        <section
+          aria-label="Demand summary metrics"
+          className="relative z-20 mx-auto -mt-7 max-w-[1120px] px-4 sm:-mt-8 sm:px-6 lg:-mt-9"
+        >
+          <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4 lg:gap-4">
+            {summaryMetrics.map((card, index) => (
+              <motion.div
+                key={card.label}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, delay: index * 0.04 }}
+                className="flex min-h-[72px] items-center gap-3 rounded-2xl border border-[#e4e1d7] bg-white/95 px-3.5 py-3 shadow-[0_8px_20px_rgba(20,35,25,0.06)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_24px_rgba(20,35,25,0.1)] dark:border-steel-700/80 dark:bg-[#15231b]/95 sm:px-4 sm:py-3.5"
+              >
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#eef6ef] text-[#2c6e43] dark:bg-[#20372a] dark:text-[#6ee584] sm:size-10">
+                  {card.icon}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-archivo text-xl font-bold leading-tight text-[#17251d] dark:text-white sm:text-2xl">
+                    {card.value}
+                  </p>
+                  <p className="truncate text-xs font-bold text-[#1f2e24] dark:text-gray-100 sm:text-[13px]">
+                    {card.label}
+                  </p>
+                  <p className="truncate text-[10px] text-[#717c72] dark:text-gray-400 sm:text-[11px]">
+                    {card.subtext}
+                  </p>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </section>
       </section>
 
       {sentMessage && <p role="status" className="mx-auto mb-4 mt-4 max-w-[1120px] border-l-4 border-loop-500 bg-loop-50 px-4 py-3 text-sm font-medium text-loop-800 dark:bg-loop-500/10 dark:text-loop-200 sm:mx-6 lg:mx-auto">{sentMessage}</p>}
 
       {/* Add Demand Form */}
-      <Modal isOpen={isAdding} onClose={() => setIsAdding(false)} showCloseButton={false} className="mx-4 max-h-[90dvh] max-w-xl overflow-y-auto p-5 font-inter shadow-2xl sm:p-6">
+      <Modal isOpen={isAdding} onClose={() => { setIsAdding(false); setEditingDraftId(null); }} showCloseButton={false} className="mx-4 max-h-[90dvh] max-w-xl overflow-y-auto p-5 font-inter shadow-2xl sm:p-6">
           <div id="request-form" role="dialog" aria-modal="true" aria-labelledby="request-form-title">
             <div className="mb-4 flex items-start justify-between gap-3 border-b border-steel-200 pb-4 dark:border-steel-800">
-              <div><p className="text-xs font-semibold text-loop-700 dark:text-loop-300">New request</p><h2 id="request-form-title" className="mt-1 font-archivo text-xl font-bold tracking-tight text-ink-900 dark:text-white">Tell providers what you need</h2></div>
-              <button type="button" aria-label="Close request form" onClick={() => setIsAdding(false)} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-xl text-steel-500 transition hover:bg-steel-100 focus-visible:outline-2 focus-visible:outline-loop-500 dark:text-steel-400 dark:hover:bg-steel-800">×</button>
+              <div>
+                <p className="text-xs font-semibold text-loop-700 dark:text-loop-300">
+                  {editingDraftId ? "Draft Requisition" : "New request"}
+                </p>
+                <h2 id="request-form-title" className="mt-1 font-archivo text-xl font-bold tracking-tight text-ink-900 dark:text-white">
+                  {editingDraftId ? "Review & Edit Saved Draft" : "Tell providers what you need"}
+                </h2>
+              </div>
+              <button type="button" aria-label="Close request form" onClick={() => { setIsAdding(false); setEditingDraftId(null); }} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-xl text-steel-500 transition hover:bg-steel-100 focus-visible:outline-2 focus-visible:outline-loop-500 dark:text-steel-400 dark:hover:bg-steel-800">×</button>
             </div>
             <form onSubmit={handleAddDemand} className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
               <div>
@@ -320,28 +514,89 @@ export default function Demand() {
 
               {error && <p role="alert" className="text-sm text-error-500 sm:col-span-2">{error}</p>}
               <div className="flex flex-wrap gap-2 border-t border-steel-200 pt-4 sm:col-span-2 dark:border-steel-800">
-                <Button size="sm" className="rounded-lg" type="submit">Send request</Button>
-                <Button size="sm" className="rounded-lg" variant="outline" type="button" onClick={handleSaveDemandDraft}>Save Draft</Button>
-                <Button size="sm" className="rounded-lg" variant="outline" type="button" onClick={() => { setIsAdding(false); setRequiredT(""); setPeriod(""); setBudgetPerT(""); setNotes(""); setError(""); }}>Discard</Button>
+                <Button size="sm" className="rounded-lg font-bold" type="submit">
+                  {editingDraftId ? "Publish Request" : "Send request"}
+                </Button>
+                <Button size="sm" className="rounded-lg" variant="outline" type="button" onClick={handleSaveDemandDraft}>
+                  {editingDraftId ? "Save Changes to Draft" : "Save Draft"}
+                </Button>
+                <Button size="sm" className="rounded-lg" variant="outline" type="button" onClick={() => { setIsAdding(false); setEditingDraftId(null); setRequiredT(""); setPeriod(""); setBudgetPerT(""); setNotes(""); setError(""); }}>
+                  Discard
+                </Button>
               </div>
             </form>
           </div>
       </Modal>
 
+      {/* Tab Filter Bar & Primary Action */}
+      <div className="mx-auto mt-6 flex max-w-[1120px] flex-wrap items-center justify-between gap-3 px-4 sm:mt-7 sm:px-6">
+        <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-steel-200/90 bg-white p-1 text-xs font-semibold shadow-2xs dark:border-steel-800 dark:bg-white/5">
+          <button
+            type="button"
+            onClick={() => setActiveTab("all")}
+            className={`rounded-lg px-3.5 py-1.5 transition ${
+              activeTab === "all"
+                ? "bg-[#2e5e39] text-white shadow-xs dark:bg-[#00e599] dark:text-[#0c1811]"
+                : "text-steel-600 hover:bg-steel-100 dark:text-steel-300 dark:hover:bg-white/5"
+            }`}
+          >
+            All ({receiverDemands.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("active")}
+            className={`rounded-lg px-3.5 py-1.5 transition ${
+              activeTab === "active"
+                ? "bg-[#2e5e39] text-white shadow-xs dark:bg-[#00e599] dark:text-[#0c1811]"
+                : "text-steel-600 hover:bg-steel-100 dark:text-steel-300 dark:hover:bg-white/5"
+            }`}
+          >
+            Active ({activeDemands.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("drafts")}
+            className={`rounded-lg px-3.5 py-1.5 transition ${
+              activeTab === "drafts"
+                ? "bg-[#2e5e39] text-white shadow-xs dark:bg-[#00e599] dark:text-[#0c1811]"
+                : "text-steel-600 hover:bg-steel-100 dark:text-steel-300 dark:hover:bg-white/5"
+            }`}
+          >
+            Drafts {draftDemands.length > 0 ? `(${draftDemands.length})` : "(0)"}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          id="request-material-btn"
+          onClick={() => { setEditingDraftId(null); setIsAdding(true); setSentMessage(""); }}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#14321d] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-[#1c4428] hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2e5e39] dark:bg-[#00e599] dark:text-[#0c1811] dark:hover:bg-[#1affaa]"
+        >
+          <span aria-hidden="true" className="text-sm font-bold leading-none">+</span>
+          <span>Request Material</span>
+        </button>
+      </div>
+
       {/* Demand List */}
-      {receiverDemands.length === 0 ? (
-        <div className="mx-auto flex min-h-[32vh] max-w-5xl flex-col items-center justify-center border border-dashed border-steel-300 bg-steel-50/50 p-8 text-center dark:border-steel-800 dark:bg-white/[0.01] rounded-surface">
-          <h2 className="font-archivo text-xl font-bold text-ink-900 dark:text-white">No active material demand</h2>
-          <p className="mt-2 max-w-md text-steel-600 dark:text-gray-400">
-            Publish a material request to tell GreenLoop what you need and start matching with recovery projects.
+      {displayedDemands.length === 0 ? (
+        <div className="mx-auto mt-4 flex min-h-[28vh] max-w-[1120px] flex-col items-center justify-center border border-dashed border-steel-300 bg-white/50 p-8 text-center dark:border-steel-800 dark:bg-white/[0.01] rounded-2xl">
+          <h2 className="font-archivo text-xl font-bold text-ink-900 dark:text-white">
+            {activeTab === "drafts" ? "No saved drafts" : activeTab === "active" ? "No active published requests" : "No material demand on file"}
+          </h2>
+          <p className="mt-2 max-w-md text-sm text-steel-600 dark:text-gray-400">
+            {activeTab === "drafts"
+              ? "You haven't saved any draft requisitions yet. Drafts allow you to plan requirements and publish when ready."
+              : "Publish a material request to tell GreenLoop what you need and start matching with recovery projects."}
           </p>
-          <div className="mt-6">
-            <Button size="md" onClick={() => setIsAdding(true)}>Request Material</Button>
+          <div className="mt-5">
+            <Button size="sm" onClick={() => { setEditingDraftId(null); setIsAdding(true); }}>
+              {activeTab === "drafts" ? "Create New Request" : "Request Material"}
+            </Button>
           </div>
         </div>
       ) : (
-        <div className="mx-auto grid max-w-[1120px] gap-3 px-4 pt-5 sm:px-6 lg:pt-7">
-          {receiverDemands.map((demand, i) => {
+        <div className="mx-auto grid max-w-[1120px] gap-3 px-4 pt-3 sm:px-6">
+          {displayedDemands.map((demand, i) => {
             const coveredT = calculateCoveredT(demand.id);
             const heldT = dataset.bookings.filter((booking) => booking.demandId === demand.id && booking.status === "hold")
               .reduce((total, booking) => total + booking.tonnesT, 0);
@@ -350,6 +605,7 @@ export default function Demand() {
             const media = materialMediaFor(demand.materialType);
             const typeLabel = materialTypeLabel(demand.materialType);
             const isExpanded = expandedId === demand.id;
+            const isDraft = demand.status === "DRAFT";
             const requestOffers = dataset.offers?.filter(offer => offer.demandId === demand.id && ["pending", "accepted"].includes(offer.status)) ?? [];
 
             return (
@@ -357,21 +613,39 @@ export default function Demand() {
               <motion.article
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.05 }}
+                transition={{ delay: i * 0.04 }}
                 key={demand.id}
                 id={`demand-${demand.id}`}
-                className="group overflow-hidden rounded-2xl border border-[#e8e7df] bg-white shadow-[0_5px_18px_rgba(31,48,37,0.06)] transition duration-300 hover:-translate-y-0.5 hover:border-[#9fbea5] hover:shadow-[0_12px_28px_rgba(31,48,37,0.1)] dark:border-steel-800 dark:bg-white/[0.03]"
+                className={cn(
+                  "group overflow-hidden rounded-2xl border bg-white shadow-[0_5px_18px_rgba(31,48,37,0.06)] transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(31,48,37,0.1)] dark:bg-white/[0.03]",
+                  isDraft
+                    ? "border-amber-300/80 bg-amber-50/[0.15] dark:border-amber-700/50"
+                    : "border-[#e8e7df] hover:border-[#9fbea5] dark:border-steel-800"
+                )}
               >
                 <div className="grid gap-3 p-3 sm:grid-cols-[112px_minmax(0,1fr)] sm:gap-4 sm:p-4">
                   <img src={media.src} alt={media.alt} loading="lazy" className="h-24 w-full rounded-xl object-cover transition-transform duration-500 group-hover:scale-[1.02] sm:h-28 sm:w-28" />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h2 className="font-archivo text-lg font-bold leading-tight text-[#24352a] dark:text-white">{typeLabel}</h2>
+                        <div className="flex items-center gap-2">
+                          <h2 className="font-archivo text-lg font-bold leading-tight text-[#24352a] dark:text-white">{typeLabel}</h2>
+                          {isDraft && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                              Draft Requisition
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-1 text-xs text-[#768078] dark:text-gray-400">
                           <span>{/^\d{4}-\d{2}-\d{2}$/.test(demand.period) ? formatDate(demand.period) : demand.period}</span>
                           <span className="mx-1.5" aria-hidden="true">·</span>
                           <span>{demand.location}</span>
+                          {demand.budgetPerT && (
+                            <>
+                              <span className="mx-1.5" aria-hidden="true">·</span>
+                              <span>Budget: ₹{demand.budgetPerT}/t</span>
+                            </>
+                          )}
                         </p>
                       </div>
                       <StatusBadge status={demand.status} />
@@ -381,20 +655,50 @@ export default function Demand() {
                       <div><p className="text-[10px] font-medium uppercase tracking-wide text-[#858d86]">Received</p><p className="mt-0.5 text-sm font-bold text-[#218253]">{coveredT.toFixed(1)} t</p></div>
                       <div><p className="text-[10px] font-medium uppercase tracking-wide text-[#858d86]">Remaining</p><p className="mt-0.5 text-sm font-bold text-[#29392f] dark:text-white">{remainingT.toFixed(1)} t</p></div>
                     </div>
-                    <div className="mt-2.5 flex items-center gap-2">
-                      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#e8e9e5]" role="img" aria-label={`${percentCovered.toFixed(0)}% of the request covered`}>
-                        <div className="h-full rounded-full bg-[#269766] transition-all duration-500" style={{ width: `${percentCovered}%` }} />
-                      </div>
-                      <span className="w-9 text-right text-[11px] font-semibold text-[#5c675f] dark:text-gray-300">{percentCovered.toFixed(0)}%</span>
-                      <Link
-                        to={`/app/receiver/providers?materialType=${encodeURIComponent(demand.materialType)}&quantityT=${remainingT > 0 && coveredT > 0 ? remainingT.toFixed(1) : demand.requiredT}&budgetPerT=${demand.budgetPerT ?? ""}&neededBy=${encodeURIComponent(demand.period ?? "")}`}
-                        className="ml-2 inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#2e5e39] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#234a2c] dark:bg-[#437b50] dark:hover:bg-[#529362]"
-                      >
-                        Find Matching Materials {remainingT > 0 && coveredT > 0 ? `(${remainingT.toFixed(1)}t balance)` : ""} <span aria-hidden="true">→</span>
-                      </Link>
-                      <button type="button" onClick={() => setExpandedOverride({ query, id: demand.id })} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#b9cbbd] px-3 text-xs font-semibold text-[#294934] transition hover:bg-[#eff5ef] dark:border-steel-600 dark:text-loop-300 dark:hover:bg-white/5">
-                        View details <span aria-hidden="true">→</span>
-                      </button>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {!isDraft && (
+                        <>
+                          <div className="h-1.5 min-w-28 flex-1 overflow-hidden rounded-full bg-[#e8e9e5]" role="img" aria-label={`${percentCovered.toFixed(0)}% of the request covered`}>
+                            <div className="h-full rounded-full bg-[#269766] transition-all duration-500" style={{ width: `${percentCovered}%` }} />
+                          </div>
+                          <span className="text-[11px] font-semibold text-[#5c675f] dark:text-gray-300">{percentCovered.toFixed(0)}%</span>
+                          <Link
+                            to={`/app/receiver/providers?materialType=${encodeURIComponent(demand.materialType)}&quantityT=${remainingT > 0 && coveredT > 0 ? remainingT.toFixed(1) : demand.requiredT}&budgetPerT=${demand.budgetPerT ?? ""}&neededBy=${encodeURIComponent(demand.period ?? "")}`}
+                            className="ml-2 inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-[#2e5e39] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#234a2c] dark:bg-[#437b50] dark:hover:bg-[#529362]"
+                          >
+                            Find Matching Materials {remainingT > 0 && coveredT > 0 ? `(${remainingT.toFixed(1)}t balance)` : ""} <span aria-hidden="true">→</span>
+                          </Link>
+                          <button type="button" onClick={() => setExpandedOverride({ query, id: demand.id })} className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#b9cbbd] px-3 text-xs font-semibold text-[#294934] transition hover:bg-[#eff5ef] dark:border-steel-600 dark:text-loop-300 dark:hover:bg-white/5">
+                            View details <span aria-hidden="true">→</span>
+                          </button>
+                        </>
+                      )}
+
+                      {isDraft && (
+                        <div className="flex flex-wrap items-center gap-2 w-full pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handlePublishDraft(demand.id)}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-[#2e5e39] px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#234a2c] dark:bg-[#00e599] dark:text-[#0c1811] dark:hover:bg-[#34f5b0]"
+                          >
+                            Publish Request <span aria-hidden="true">→</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditDraft(demand)}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#b9cbbd] px-3 text-xs font-semibold text-[#294934] transition hover:bg-[#eff5ef] dark:border-steel-600 dark:text-loop-300 dark:hover:bg-white/5"
+                          >
+                            Resume / Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDraft(demand.id)}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-red-200 px-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/30 ml-auto"
+                          >
+                            Discard
+                          </button>
+                        </div>
+                      )}
                     </div>
                     {heldT > 0 && <p className="mt-1 text-[11px] text-[#7d857e]">{heldT.toFixed(1)} t waiting on capacity</p>}
                   </div>

@@ -5,7 +5,7 @@ import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { useAuth } from "@/context/AuthContext.helpers";
 import { generateOrderInvoice, type OrderInvoiceData } from "@/lib/orderInvoice";
 import { uploadFile } from "@/lib/api";
-import { materialMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { cn, formatDate, materialTypeLabel } from "@/utils";
 import type { Booking, BookingPayment, Evidence } from "@shared/domain/types";
 
@@ -73,7 +73,6 @@ export default function OrderDedicatedDetails({
   const projectLocation = project ? `${project.name}, ${project.location}` : "Project 1, Delhi";
   const materialTitle = material?.name || (material?.type ? materialTypeLabel(material.type) : "Concrete");
   const gradeBadge = `Grade ${material?.grade || "A"}`;
-  const media = materialMediaFor(material?.type ?? "concrete");
 
   // Events & milestones
   const events = dataset.events.filter((e) => e.subjectIds.includes(booking.id));
@@ -272,11 +271,13 @@ export default function OrderDedicatedDetails({
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
           {/* Left: Material Image & Specs */}
           <div className="flex items-start sm:items-center gap-4">
-            <img
-              src={media.src}
-              alt={materialTitle}
-              className="size-20 sm:size-24 rounded-2xl object-cover border border-gray-100 shadow-2xs shrink-0 dark:border-steel-800"
-            />
+            <div className="size-20 sm:size-24 rounded-2xl overflow-hidden border border-gray-100 shadow-2xs shrink-0 dark:border-steel-800">
+              <MaterialCoverImage
+                material={material ?? { id: booking.materialId, name: materialTitle }}
+                alt={materialTitle}
+                className="size-full object-cover"
+              />
+            </div>
             <div>
               <div className="flex items-center gap-2.5">
                 <h2 className="font-archivo text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
@@ -527,9 +528,9 @@ export default function OrderDedicatedDetails({
       {/* 3. Concise Payment & Escrow Section (Exact Reference Card)    */}
       {/* ------------------------------------------------------------- */}
       <div className="rounded-2xl border border-gray-200/90 bg-white p-5 sm:p-6 shadow-xs dark:border-steel-800 dark:bg-[#16271e]">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-5">
+        <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-5">
           {/* Left: Wallet Icon and Explanation */}
-          <div className="flex items-center gap-4 min-w-0">
+          <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
             <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-[#164b2d] dark:bg-emerald-950/60 dark:text-emerald-300 shadow-2xs">
               <svg className="size-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
@@ -543,50 +544,69 @@ export default function OrderDedicatedDetails({
               <p className="mt-1 text-xs sm:text-sm text-gray-500 dark:text-gray-400 max-w-xl leading-relaxed">
                 {isPaid
                   ? "Funds are securely locked in GreenLoop escrow and will be released to the provider upon weighbridge verification."
-                  : "Pay to hold this order in GreenLoop escrow. The amount will be released to the provider after delivery confirmation."}
+                  : isReceiver
+                    ? "Pay to hold this order in GreenLoop escrow. The amount will be released to the provider after delivery confirmation."
+                    : "The receiver will fund GreenLoop escrow. Payment is held securely and released after weighbridge verification."}
               </p>
             </div>
           </div>
 
           {/* Right: Amount & Action Button */}
-          <div className="flex items-center justify-between lg:justify-end gap-6 pt-3 lg:pt-0 border-t lg:border-t-0 border-gray-100 dark:border-steel-800">
-            <div className="hidden lg:block h-12 w-px bg-gray-200 dark:bg-steel-700" />
+          <div className="flex items-center justify-between xl:justify-end gap-4 sm:gap-6 pt-3 xl:pt-0 border-t xl:border-t-0 border-gray-100 dark:border-steel-800 shrink-0">
+            <div className="hidden xl:block h-12 w-px bg-gray-200 dark:bg-steel-700" />
 
             {!isPaid ? (
-              <>
-                <div className="text-start lg:text-end">
-                  <span className="text-xs text-gray-500 dark:text-gray-400 block font-medium">
-                    Amount to Pay
-                  </span>
-                  <span className="font-archivo text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white">
-                    ₹{totalPayable.toLocaleString("en-IN")}
+              isReceiver ? (
+                <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+                  <div className="text-start sm:text-end shrink-0 whitespace-nowrap">
+                    <span className="text-xs text-gray-500 dark:text-gray-400 block font-medium whitespace-nowrap">
+                      Amount to Pay
+                    </span>
+                    <span className="font-archivo text-xl sm:text-2xl font-bold text-gray-900 dark:text-white whitespace-nowrap block mt-0.5">
+                      ₹{totalPayable.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    id="pay-now-action-btn"
+                    onClick={() => setCheckoutOpen(true)}
+                    className="rounded-xl bg-[#164b2d] hover:bg-[#123e25] text-white px-3.5 sm:px-4 py-2 sm:py-2.5 font-bold text-xs sm:text-sm shadow-sm transition flex items-center gap-1.5 shrink-0 whitespace-nowrap dark:bg-[#1e5836] dark:hover:bg-[#266e44]"
+                  >
+                    <svg className="size-3.5 sm:size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <span>Pay Now</span>
+                    <svg className="size-3.5 sm:size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                      <polyline points="12 5 19 12 12 19" />
+                    </svg>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+                  <div className="text-start sm:text-end shrink-0 whitespace-nowrap">
+                    <span className="text-xs text-gray-500 dark:text-gray-400 block font-medium whitespace-nowrap">
+                      Escrow Amount
+                    </span>
+                    <span className="font-archivo text-xl sm:text-2xl font-bold text-gray-900 dark:text-white whitespace-nowrap block mt-0.5">
+                      ₹{totalPayable.toLocaleString("en-IN")}
+                    </span>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 border border-amber-200/70 dark:bg-amber-950/40 dark:text-amber-300 shrink-0 whitespace-nowrap">
+                    <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+                    Awaiting Receiver Payment
                   </span>
                 </div>
-
-                <button
-                  type="button"
-                  id="pay-now-action-btn"
-                  onClick={() => setCheckoutOpen(true)}
-                  className="rounded-xl bg-[#164b2d] hover:bg-[#123e25] text-white px-6 py-3.5 font-bold text-sm shadow-sm transition flex items-center gap-2 shrink-0 dark:bg-[#1e5836] dark:hover:bg-[#266e44]"
-                >
-                  <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                  </svg>
-                  <span>Pay Now</span>
-                  <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                    <polyline points="12 5 19 12 12 19" />
-                  </svg>
-                </button>
-              </>
+              )
             ) : (
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="text-start lg:text-end">
-                  <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 border border-emerald-200/60 dark:bg-emerald-950 dark:text-emerald-300">
+              <div className="flex flex-wrap items-center gap-4 shrink-0">
+                <div className="text-start sm:text-end shrink-0 whitespace-nowrap">
+                  <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 border border-emerald-200/60 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap">
                     ✓ Escrow Funded
                   </span>
-                  <p className="font-archivo text-xl font-bold text-[#164b2d] dark:text-emerald-400 mt-0.5">
+                  <p className="font-archivo text-lg sm:text-xl font-bold text-[#164b2d] dark:text-emerald-400 mt-0.5 whitespace-nowrap">
                     ₹{totalPayable.toLocaleString("en-IN")} Locked
                   </p>
                 </div>
@@ -595,7 +615,7 @@ export default function OrderDedicatedDetails({
                   type="button"
                   onClick={handleDownloadInvoice}
                   disabled={isGeneratingReceipt}
-                  className="rounded-xl border border-gray-300 hover:bg-gray-50 px-4 py-2.5 text-xs font-semibold text-gray-700 dark:border-steel-700 dark:text-gray-300 dark:hover:bg-steel-800 transition"
+                  className="rounded-xl border border-gray-300 hover:bg-gray-50 px-3.5 sm:px-4 py-2 text-xs font-semibold text-gray-700 dark:border-steel-700 dark:text-gray-300 dark:hover:bg-steel-800 transition shrink-0 whitespace-nowrap"
                 >
                   {isGeneratingReceipt ? "Generating…" : "Download Receipt (PDF)"}
                 </button>
@@ -763,7 +783,7 @@ export default function OrderDedicatedDetails({
       {/* ------------------------------------------------------------- */}
       {/* Modals: Checkout, Dispatch, Weighbridge                       */}
       {/* ------------------------------------------------------------- */}
-      {checkoutOpen && (
+      {checkoutOpen && isReceiver && (
         <ReceiverCheckoutModal
           isOpen={checkoutOpen}
           onClose={() => setCheckoutOpen(false)}

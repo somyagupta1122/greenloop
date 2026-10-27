@@ -4,7 +4,7 @@ import PageMeta from "@/components/common/PageMeta";
 import DirectMaterialRequest from "@/components/greenloop/DirectMaterialRequest";
 import ReceiverCheckoutModal from "@/components/greenloop/ReceiverCheckoutModal";
 import { LocationMap } from "@/components/greenloop/LocationMap";
-import { materialMediaFor, ambientMedia } from "@/config/appMedia";
+import { materialMedia, getMaterialCoverImage, MaterialPlaceholder } from "@/components/greenloop/AppExploration.helpers";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { calculateLandedCost } from "@shared/domain/landedCost";
 import LandedCostCard from "@/components/greenloop/LandedCostCard";
@@ -44,14 +44,19 @@ export default function ProviderMaterialDetails() {
     );
   }
 
-  const primaryMedia = materialMediaFor(listing.materialType);
-  const galleryPhotos = [
-    { label: "Main Lot Overview", src: primaryMedia.src, alt: primaryMedia.alt },
-    { label: "Section & Profile Inspection", src: ambientMedia.brickPallets.src, alt: "Lot section view" },
-    { label: "Storage Depot Yard", src: ambientMedia.authYard.src, alt: "Depot staging view" },
-  ];
+  const mediaList = materialMedia(passport || (listing as any));
+  const coverUrl = getMaterialCoverImage(passport || listing);
+  const galleryPhotos = mediaList.length > 0
+    ? mediaList.map((m, idx) => ({
+        label: m.caption || (idx === 0 ? "Lot Overview Photo" : `Inspection Photo ${idx + 1}`),
+        src: m.src,
+        alt: m.caption || listing.name || materialTypeLabel(listing.materialType),
+      }))
+    : coverUrl
+    ? [{ label: "Lot Overview Photo", src: coverUrl, alt: listing.name || materialTypeLabel(listing.materialType) }]
+    : [];
 
-  const activePhoto = galleryPhotos[activePhotoIdx] || galleryPhotos[0];
+  const activePhoto = galleryPhotos[activePhotoIdx] || galleryPhotos[0] || null;
   const isReusable = passport ? isReusableAsset(passport) : (listing.condition === "good" && listing.grade === "A");
   const canDirectOrder = listing.pricePerT !== undefined && listing.pricePerT > 0 && listing.availableT >= 1;
 
@@ -112,12 +117,21 @@ export default function ProviderMaterialDetails() {
           {/* 1. Interactive Inspection Photo Gallery */}
           <div className="overflow-hidden rounded-3xl border border-steel-200 bg-white shadow-sm dark:border-steel-800 dark:bg-[#121f16]">
             <div className="relative h-80 w-full overflow-hidden sm:h-96">
-              <img
-                src={activePhoto.src}
-                alt={activePhoto.alt}
-                className="size-full object-cover transition duration-300"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+              {activePhoto ? (
+                <>
+                  <img
+                    src={activePhoto.src}
+                    alt={activePhoto.alt}
+                    className="size-full object-cover transition duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+                </>
+              ) : (
+                <MaterialPlaceholder
+                  materialType={listing.materialType}
+                  className="size-full"
+                />
+              )}
 
               <div className="absolute bottom-4 left-4 right-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -134,37 +148,41 @@ export default function ProviderMaterialDetails() {
                     {isCertShortBadge}
                   </span>
                 </div>
-                <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white/90">
-                  {activePhoto.label}
-                </span>
+                {activePhoto && (
+                  <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white/90">
+                    {activePhoto.label}
+                  </span>
+                )}
               </div>
             </div>
 
-            {/* Gallery Thumbnail Selector Strip */}
-            <div className="flex items-center gap-3 border-t border-steel-100 bg-[#fbfaf8] p-3 dark:border-steel-800 dark:bg-[#16271c]">
-              {galleryPhotos.map((photo, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setActivePhotoIdx(idx)}
-                  className={`flex items-center gap-2 rounded-xl border p-1.5 transition text-start ${
-                    activePhotoIdx === idx
-                      ? "border-[#16733d] bg-white shadow-sm dark:border-[#B7F34A] dark:bg-[#1f3727]"
-                      : "border-transparent hover:border-steel-300 dark:hover:border-steel-700"
-                  }`}
-                >
-                  <img
-                    src={photo.src}
-                    alt=""
-                    className="size-11 rounded-lg object-cover"
-                  />
-                  <div className="hidden sm:block">
-                    <p className="text-[11px] font-bold text-ink-900 dark:text-white leading-tight">{photo.label}</p>
-                    <p className="text-[10px] text-steel-500 dark:text-steel-400">Verified Inspection</p>
-                  </div>
-                </button>
-              ))}
-            </div>
+            {/* Gallery Thumbnail Selector Strip (shown only when multiple photos exist) */}
+            {galleryPhotos.length > 1 && (
+              <div className="flex items-center gap-3 border-t border-steel-100 bg-[#fbfaf8] p-3 dark:border-steel-800 dark:bg-[#16271c]">
+                {galleryPhotos.map((photo, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActivePhotoIdx(idx)}
+                    className={`flex items-center gap-2 rounded-xl border p-1.5 transition text-start ${
+                      activePhotoIdx === idx
+                        ? "border-[#16733d] bg-white shadow-sm dark:border-[#B7F34A] dark:bg-[#1f3727]"
+                        : "border-transparent hover:border-steel-300 dark:hover:border-steel-700"
+                    }`}
+                  >
+                    <img
+                      src={photo.src}
+                      alt=""
+                      className="size-11 rounded-lg object-cover"
+                    />
+                    <div className="hidden sm:block">
+                      <p className="text-[11px] font-bold text-ink-900 dark:text-white leading-tight">{photo.label}</p>
+                      <p className="text-[10px] text-steel-500 dark:text-steel-400">Verified Inspection</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 2. Technical Title & Asset Overview */}
@@ -411,28 +429,44 @@ export default function ProviderMaterialDetails() {
                 </div>
               </div>
 
-              {/* ROUTE B: Request Terms */}
-              <div className="rounded-2xl border border-steel-200 bg-steel-50/60 p-3.5 dark:border-steel-800 dark:bg-steel-900/40">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-steel-900 dark:text-white">
-                    💬 Route B: Request Terms
-                  </span>
-                  <span className="text-[10px] font-semibold text-steel-500">
-                    Bilateral Proposal
-                  </span>
+              {/* ROUTE B: Request Terms (Disabled if allowNegotiation is false) */}
+              {listing.allowNegotiation === false ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 dark:border-amber-900/40 dark:bg-amber-950/20">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-amber-900 dark:text-amber-300">
+                      ⚡ Fixed Terms Listing (No Negotiation)
+                    </span>
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+                      Direct Fulfilment Only
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-amber-800/90 dark:text-amber-300/80 leading-relaxed">
+                    This material was published via Quick Publish with non-negotiable terms (₹{listing.pricePerT ? listing.pricePerT.toLocaleString("en-IN") : "0"}/t). Term negotiations are disabled. Use Route A to reserve or order directly.
+                  </p>
                 </div>
-                <p className="mt-1 text-[11px] text-steel-600 dark:text-steel-400 leading-relaxed">
-                  Negotiate custom tonnage, staged multi-truck dispatch, custom target dates, or mandatory NABL lab re-tests.
-                </p>
+              ) : (
+                <div className="rounded-2xl border border-steel-200 bg-steel-50/60 p-3.5 dark:border-steel-800 dark:bg-steel-900/40">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-steel-900 dark:text-white">
+                      💬 Route B: Request Terms
+                    </span>
+                    <span className="text-[10px] font-semibold text-steel-500">
+                      Bilateral Proposal
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-steel-600 dark:text-steel-400 leading-relaxed">
+                    Negotiate custom tonnage, staged multi-truck dispatch, custom target dates, or mandatory NABL lab re-tests.
+                  </p>
 
-                <div className="mt-3">
-                  <DirectMaterialRequest
-                    listing={listing}
-                    buttonLabel="Propose Custom Terms →"
-                    buttonClassName="w-full inline-flex min-h-10 items-center justify-center rounded-xl border border-steel-300 bg-white px-4 text-xs font-semibold text-steel-800 shadow-sm transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#17251d] dark:text-steel-200 dark:hover:bg-white/5"
-                  />
+                  <div className="mt-3">
+                    <DirectMaterialRequest
+                      listing={listing}
+                      buttonLabel="Propose Custom Terms →"
+                      buttonClassName="w-full inline-flex min-h-10 items-center justify-center rounded-xl border border-steel-300 bg-white px-4 text-xs font-semibold text-steel-800 shadow-sm transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#17251d] dark:text-steel-200 dark:hover:bg-white/5"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Exploration & AI Copilot shortcuts */}

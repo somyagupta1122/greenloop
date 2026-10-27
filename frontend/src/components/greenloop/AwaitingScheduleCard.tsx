@@ -1,6 +1,7 @@
 import Button from "@/components/ui/button/Button";
 import StatusBadge from "@/components/greenloop/StatusBadge";
 import { materialMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { formatDate, formatINRPerT, materialTypeLabel } from "@/utils";
 import { availableT, slotMatchesDemandPeriod } from "@shared/domain/capacity";
@@ -32,7 +33,13 @@ export default function AwaitingScheduleCard({ offer, receiverWorkspace }: { off
   };
   return (
     <article className="flex flex-col gap-4 rounded-2xl border border-steel-200 bg-white p-4 shadow-sm sm:flex-row dark:border-steel-800 dark:bg-ink-900">
-      <img src={media.src} alt={media.alt} loading="lazy" className="h-24 w-full shrink-0 rounded-xl object-cover sm:w-32" />
+      <div className="h-24 w-full shrink-0 overflow-hidden rounded-xl sm:w-32 border border-steel-100 dark:border-steel-800">
+        <MaterialCoverImage
+          material={material ?? { id: offer.passportId, type }}
+          alt={media.alt}
+          className="size-full object-cover"
+        />
+      </div>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-archivo text-base font-bold text-ink-900 dark:text-white">{materialTypeLabel(type)} · {offer.offeredQuantityT} t</h3>

@@ -56,12 +56,16 @@ export const Modal: React.FC<ModalProps> = ({
 
   // Keep dialogs outside transformed drawers and overflow containers.
   return createPortal(
-    <div className="modal fixed inset-0 z-99999 flex items-center justify-center overflow-y-auto">
+    <div className="modal fixed inset-0 z-[99999] flex items-center justify-center overflow-y-auto p-4 sm:p-6">
       {!isFullscreen && (
         <div
-          className="fixed inset-0 h-full w-full bg-gray-400/50 backdrop-blur-[32px]"
-          onClick={onClose}
-        ></div>
+          className="fixed inset-0 h-full w-full bg-black/50 backdrop-blur-md cursor-pointer transition-opacity"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-hidden="true"
+        />
       )}
       <div
         ref={modalRef}
@@ -70,22 +74,25 @@ export const Modal: React.FC<ModalProps> = ({
       >
         {showCloseButton && (
           <button
-            onClick={onClose}
-            className="absolute inset-e-3 top-3 z-999 flex h-9.5 w-9.5 items-center justify-center rounded-md bg-gray-100 text-gray-500 transition-colors hover:bg-gray-200 hover:text-ink-900 sm:inset-e-6 sm:top-6 sm:h-11 sm:w-11 dark:bg-steel-900 dark:text-steel-400 dark:hover:bg-steel-800 dark:hover:text-white"
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+            aria-label="Close modal"
+            className="absolute right-4 top-4 z-50 flex size-9 items-center justify-center rounded-xl bg-steel-100/80 text-steel-500 transition-all hover:bg-steel-200 hover:text-ink-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 sm:right-5 sm:top-5 sm:size-10 dark:bg-steel-800/80 dark:text-steel-400 dark:hover:bg-steel-700 dark:hover:text-white cursor-pointer"
           >
             <svg
-              width="24"
-              height="24"
+              className="size-5"
               viewBox="0 0 24 24"
               fill="none"
-              xmlns="http://www.w3.org/2000/svg"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <path
-                fillRule="evenodd"
-                clipRule="evenodd"
-                d="M6.04289 16.5413C5.65237 16.9318 5.65237 17.565 6.04289 17.9555C6.43342 18.346 7.06658 18.346 7.45711 17.9555L11.9987 13.4139L16.5408 17.956C16.9313 18.3466 17.5645 18.3466 17.955 17.956C18.3455 17.5655 18.3455 16.9323 17.955 16.5418L13.4129 11.9997L17.955 7.4576C18.3455 7.06707 18.3455 6.43391 17.955 6.04338C17.5645 5.65286 16.9313 5.65286 16.5408 6.04338L11.9987 10.5855L7.45711 6.0439C7.06658 5.65338 6.43342 5.65338 6.04289 6.0439C5.65237 6.43442 5.65237 7.06759 6.04289 7.45811L10.5845 11.9997L6.04289 16.5413Z"
-                fill="currentColor"
-              />
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
         )}

@@ -2,7 +2,8 @@ import PageMeta from "@/components/common/PageMeta";
 import { LocationMap } from "@/components/greenloop/LocationMap";
 import WorkflowPageHeader from "@/components/greenloop/WorkflowPageHeader";
 import Button from "@/components/ui/button/Button";
-import { ambientMedia, materialMediaFor } from "@/config/appMedia";
+import { ambientMedia } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { useAuth } from "@/context/AuthContext.helpers";
 import { slotLedger, slotMatchesDemandPeriod } from "@shared/domain/capacity";
 import { InboxAltIcon } from "@/icons";
@@ -92,12 +93,13 @@ export default function IncomingRequests() {
                 >
                   <div className="gl-card-pad">
                     <div className="grid gap-card md:grid-cols-[10rem_1fr]">
-                      <img
-                        src={materialMediaFor(material?.type ?? "concrete").src}
-                        alt=""
-                        loading="lazy"
-                        className="h-28 w-full rounded-md border border-steel-200 object-cover md:h-full md:min-h-28 dark:border-steel-800"
-                      />
+                      <div className="h-28 w-full overflow-hidden rounded-md border border-steel-200 md:h-full md:min-h-28 dark:border-steel-800">
+                        <MaterialCoverImage
+                          material={material ?? { id: booking.materialId }}
+                          alt=""
+                          className="size-full object-cover"
+                        />
+                      </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-3">
                           <span className="shrink-0 rounded-sm bg-signal-50 px-2.5 py-1 font-mono text-xs font-medium uppercase tracking-[0.06em] text-signal-700 dark:bg-signal-500/15 dark:text-signal-300">

@@ -134,7 +134,7 @@ export function MediaPanel({
   children,
   zoom = true,
 }: {
-  media: AppMedia;
+  media?: AppMedia | null;
   className?: string;
   aspect?: string;
   scrim?: string;
@@ -145,12 +145,28 @@ export function MediaPanel({
   const reduce = useReducedMotion();
   return (
     <figure className={cn("relative overflow-hidden border border-steel-200 dark:border-steel-800", aspect, className)}>
-      <img
-        src={media.src}
-        alt={media.alt}
-        loading="lazy"
-        className={cn("absolute inset-0 size-full object-cover", !reduce && zoom && "motion-safe:transition-transform motion-safe:duration-[1200ms] group-hover:scale-[1.04]")}
-      />
+      {media?.src ? (
+        <img
+          src={media.src}
+          alt={media.alt || ""}
+          loading="lazy"
+          className={cn("absolute inset-0 size-full object-cover", !reduce && zoom && "motion-safe:transition-transform motion-safe:duration-[1200ms] group-hover:scale-[1.04]")}
+        />
+      ) : (
+        <div className="absolute inset-0 size-full bg-gradient-to-br from-[#1a2e22] via-[#122018] to-[#0c1610] flex items-center justify-center">
+          <div className="pointer-events-none absolute inset-0 opacity-[0.05]" style={{ backgroundImage: "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)", backgroundSize: "20px 20px" }} />
+          <div className="flex flex-col items-center justify-center text-center p-4">
+            <div className="flex size-12 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-sm">
+              <svg className="size-6 text-white/70" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
+            </div>
+            <span className="mt-2 text-xs font-semibold uppercase tracking-wider text-white/70">No photo uploaded</span>
+          </div>
+        </div>
+      )}
       {scrim && <div className={cn("pointer-events-none absolute inset-0", scrim)} aria-hidden="true" />}
       {caption && (
         <figcaption className="absolute bottom-3 left-3 border border-white/20 bg-ink-950/70 px-2 py-1 font-mono text-xs uppercase tracking-[0.12em] text-white/85 backdrop-blur-sm rounded-surface">
