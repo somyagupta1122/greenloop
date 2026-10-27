@@ -17,6 +17,7 @@ import {
 import type { Booking, ProviderMaterialListing, MaterialPassport } from "@shared/domain/types";
 import { cn, formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
 import { TruckDelivery } from "@/icons";
+import GreenEnergyOrb from "@/components/common/GreenEnergyOrb";
 
 function getMaterialName(mat: MaterialPassport | ProviderMaterialListing | undefined): string {
   if (!mat) return "Reclaimed Material";
@@ -25,6 +26,7 @@ function getMaterialName(mat: MaterialPassport | ProviderMaterialListing | undef
   if ("materialType" in mat && mat.materialType) return materialTypeLabel(mat.materialType);
   return "Reclaimed Material";
 }
+
 
 const SUGGESTED_PROMPTS = [
   "Find Grade A Structural Concrete near Whitefield",
@@ -373,6 +375,7 @@ export default function ProcurementAssistant({
   };
 
   /**
+  /**
    * Save current requisition proposal as a draft.
    */
   const handleSaveAsDraft = async (conf: AssistantOrderConfirmation) => {
@@ -488,12 +491,8 @@ export default function ProcurementAssistant({
         compact ? "px-3.5 py-2.5" : "px-4 py-3 sm:px-6"
       )}>
         <div className="flex items-center gap-2.5 sm:gap-3">
-          <div className={cn(
-            "relative flex items-center justify-center rounded-xl bg-gradient-to-br from-[#B7F34A]/30 to-[#1b382b] border border-[#B7F34A]/40 text-[#B7F34A] shadow-[0_0_15px_rgba(183,243,74,0.15)]",
-            compact ? "size-8 text-xs" : "size-10 text-base"
-          )}>
-            <span className="font-mono font-bold">GL</span>
-            <span className="absolute -top-1 -right-1 size-2 rounded-full bg-[#B7F34A] animate-pulse" />
+          <div className="relative flex items-center justify-center shrink-0">
+            <GreenEnergyOrb size={compact ? 32 : 44} isThinking={isProcessing} glow={true} />
           </div>
           <div>
             <div className="flex items-center gap-1.5 sm:gap-2">
@@ -654,6 +653,9 @@ export default function ProcurementAssistant({
           >
             {/* Sender Label & Timestamp */}
             <div className="flex items-center gap-2 text-xs text-white/50 px-1">
+              {msg.sender === "assistant" && (
+                <GreenEnergyOrb size={18} glow={false} />
+              )}
               <span>{msg.sender === "user" ? (user?.name || "You") : "GreenLoop Copilot"}</span>
               <span>•</span>
               <span>{formatDate(msg.timestamp)}</span>
@@ -708,6 +710,7 @@ export default function ProcurementAssistant({
                     const mat = card.material;
                     const matId = "id" in mat ? mat.id : mat.materialId;
                     const matName = getMaterialName(mat);
+
                     const availableT = "availableT" in mat ? mat.availableT : mat.quantityT;
                     const unitPrice = ("pricePerT" in mat ? mat.pricePerT : undefined) ?? 800;
                     const projectLocation: string =
@@ -716,6 +719,7 @@ export default function ProcurementAssistant({
                         : "location" in mat && typeof mat.location === "string"
                         ? mat.location
                         : "Bengaluru";
+
                     const matchRationale =
                       (card.candidate.advantages && card.candidate.advantages[0]) ||
                       card.candidate.summary ||

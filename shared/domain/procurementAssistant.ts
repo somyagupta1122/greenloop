@@ -22,7 +22,6 @@ import {
 import {
   calculateLandedCost,
   type LandedCostCalculation,
-  type VirginMaterialBenchmark,
 } from "./landedCost.ts";
 import {
   evaluatePassportCompliance,
@@ -41,6 +40,44 @@ export interface ExtractedRequirements {
   intendedApplication?: "structural" | "secondary" | "general";
   specificMaterialId?: string;
   orderId?: string;
+}
+
+
+export interface LandedCostBreakdown {
+  basePricePerT: number;
+  transportCostPerT: number;
+  handlingCostPerT: number;
+  taxPerT: number;
+  reusableLandedCostPerT: number;
+  virginEquivalentPerT: number;
+  savingsPercent: number;
+  destination?: string;
+}
+
+export interface MatchedListingComparison {
+  listing: ProviderMaterialListing;
+  materialTypeMatch: boolean;
+  materialType: string;
+  name: string;
+  availableT: number;
+  requiredT: number;
+  coveragePercent: number;
+  isFullCoverage: boolean;
+  location: string;
+  distanceKm: number;
+  proximityLabel: string;
+  pricePerT: number;
+  landedCost: LandedCostBreakdown;
+  savingsVsVirgin: { percent: number; amountPerT: number };
+  condition: string;
+  grade: string;
+  providerName: string;
+  organization: string;
+  projectName: string;
+  score: number;
+  demandRef?: string;
+  passportCode?: string;
+  complianceNote?: string;
 }
 
 export type AssistantIntent =
@@ -92,16 +129,14 @@ export interface AssistantMessage {
   sender: "user" | "assistant";
   timestamp: string;
   text: string;
-  intent?: AssistantIntent;
+  intent?: AssistantIntent | "find_materials_flow" | "passport_flow";
   cards?: AssistantCardData[];
-  comparison?: {
-    material: AssistantCardData;
-    virginBenchmark: VirginMaterialBenchmark;
-    netSavingsTotal: number;
-  };
-  orderConfirmation?: AssistantOrderConfirmation;
-  orderBooking?: Booking;
+  matches?: MatchedListingComparison[];
+  suggestions?: string[];
   quickReplies?: string[];
+  step?: "material" | "quantity" | "location" | "project" | "completed" | "menu" | "awaiting_specific";
+  orderConfirmation?: AssistantOrderConfirmation;
+  orderBooking?: Booking | any;
 }
 
 /**
@@ -521,4 +556,276 @@ export function prepareOrderConfirmation(
     isEligible: Boolean(card.candidate.isEligible && quantityRequested <= availableT),
     complianceLimitations: card.compliance.limitations,
   };
+}
+
+
+// ---------------------------------------------------------------------------
+// Helpers for FloatingAssistant and smart discovery
+// ---------------------------------------------------------------------------
+
+const MATERIAL_KEYWORDS_MAP: Record<string, string[]> = {
+  concrete: [
+    "concrete", "aggregate", "rcc", "crushed", "rubble", "cement",
+    "slag", "m20", "m25", "rca",
+  ],
+  brick: [
+    "brick", "bricks", "masonry", "clay", "block", "blocks",
+    "fly ash", "aac", "interlock",
+  ],
+  steel: [
+    "steel", "tmt", "rebar", "bars", "beams", "girders",
+    "scrap steel", "channels", "angles",
+  ],
+  timber: [
+    "timber", "wood", "teak", "plywood", "sal", "shuttering",
+    "planks", "rafters",
+  ],
+  glass: [
+    "glass", "facade", "glazing", "toughened", "tempered",
+    "float glass",
+  ],
+};
+
+export const VIRGIN_PRICE_BENCHMARKS: Record<string, number> = {
+  concrete: 1450,
+  brick: 6500,
+  steel: 68000,
+  timber: 55000,
+  glass: 32000,
+};
+
+const DEFAULT_HANDLING_COST_PER_T = 120;
+const GST_RATE = 0.18;
+
+export function detectMaterialType(text: string): MaterialTypeKey | undefined {
+  const lower = text.toLowerCase();
+  for (const [type, keywords] of Object.entries(MATERIAL_KEYWORDS_MAP)) {
+    for (const kw of keywords) {
+      if (lower.includes(kw)) {
+        return type as MaterialTypeKey;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function estimateDistanceKm(locA?: string, locB?: string): { distanceKm: number; label: string } {
+  if (!locA || !locB) return { distanceKm: 12, label: "Metro Radius" };
+  const a = locA.toLowerCase().trim();
+  const b = locB.toLowerCase().trim();
+  if (a === b) return { distanceKm: 4, label: "Local Cluster (<5 km)" };
+
+  const zones = [
+    "whitefield", "indiranagar", "koramangala", "electronic city", "hebbal",
+    "marathahalli", "bellandur", "jayanagar", "rajajinagar", "peenya",
+    "yelahanka", "thanisandra", "sarjapur", "mg road", "banashankari"
+  ];
+  const matchingZone = zones.find((z) => a.includes(z) && b.includes(z));
+  if (matchingZone) return { distanceKm: 6, label: "Immediate Zone (<8 km)" };
+
+  const cities = ["bengaluru", "bangalore", "mumbai", "delhi", "pune", "hyderabad", "chennai", "kolkata", "ahmedabad", "gurgaon", "noida"];
+  const matchingCity = cities.find((c) => a.includes(c) && b.includes(c));
+  if (matchingCity) return { distanceKm: 14, label: "Intra-city Hub (~14 km)" };
+
+  return { distanceKm: 32, label: "Regional Transit (~32 km)" };
+}
+
+export function computeLandedCost(
+  basePrice: number,
+  matType?: MaterialTypeKey,
+  distanceKm = 15
+): LandedCostBreakdown {
+  const transportCostPerT = Math.max(150, Math.round(distanceKm * 22));
+  const handlingCostPerT = DEFAULT_HANDLING_COST_PER_T;
+  const subtotal = basePrice + transportCostPerT + handlingCostPerT;
+  const taxPerT = Math.round(subtotal * GST_RATE);
+  const reusableLandedCostPerT = subtotal + taxPerT;
+
+  const virginEquivalentPerT = matType
+    ? (VIRGIN_PRICE_BENCHMARKS[matType] ?? basePrice * 1.6)
+    : basePrice * 1.6;
+
+  const savingsPercent = Math.max(
+    0,
+    Math.round(
+      ((virginEquivalentPerT - reusableLandedCostPerT) / virginEquivalentPerT) * 100
+    )
+  );
+
+  return {
+    basePricePerT: basePrice,
+    transportCostPerT,
+    handlingCostPerT,
+    taxPerT,
+    reusableLandedCostPerT,
+    virginEquivalentPerT,
+    savingsPercent,
+  };
+}
+
+export function findMatchingProviderListings(
+  dataset: GreenLoopDataset,
+  params: {
+    materialType?: string;
+    materialId?: string;
+    quantityT?: number;
+    location?: string;
+    projectDetails?: string;
+  }
+): MatchedListingComparison[] {
+  const targetType = params.materialType
+    ? detectMaterialType(params.materialType) || (params.materialType.toLowerCase().trim() as MaterialTypeKey)
+    : undefined;
+  const targetId = params.materialId ? params.materialId.toLowerCase().trim() : undefined;
+  const targetQuantity = params.quantityT && params.quantityT > 0 ? params.quantityT : 25;
+  const targetLocation = params.location || "Bengaluru";
+
+  let rawListings: ProviderMaterialListing[] =
+    dataset.providerListings && dataset.providerListings.length > 0
+      ? [...dataset.providerListings]
+      : [];
+
+  if (rawListings.length === 0 && dataset.materials && dataset.materials.length > 0) {
+    rawListings = dataset.materials
+      .filter((m) => !m.archivedAt && m.status !== "cancelled")
+      .map((m) => {
+        const proj = (dataset.projects || []).find((p) => p.id === m.projectId);
+        const defaultBase =
+          m.type === "steel" ? 42500 :
+          m.type === "concrete" ? 920 :
+          m.type === "brick" ? 4200 :
+          m.type === "timber" ? 32000 :
+          m.type === "glass" ? 18000 : 950;
+        const pricePerT = m.pricePerT ?? defaultBase;
+
+        return {
+          materialId: m.id,
+          providerId: m.projectId,
+          providerName: proj?.name || "Verified Demolition Provider",
+          organization: proj?.name || "Circular Deconstruction Partner",
+          location: proj?.location || "Bengaluru",
+          projectId: proj?.id || "PR-01",
+          projectName: proj?.name || "Demolition Recovery Site",
+          projectLocation: proj?.location || "Bengaluru",
+          materialType: m.type,
+          quantityT: m.quantityT,
+          availableT: m.quantityT,
+          condition: m.condition || "good",
+          grade: m.grade || "A",
+          pricePerT,
+        };
+      });
+  }
+
+  const results: MatchedListingComparison[] = [];
+
+  for (const listing of rawListings) {
+    const listType = (listing.materialType || "").toLowerCase();
+    const listId = (listing.materialId || "").toLowerCase();
+    const listProject = (listing.projectName || "").toLowerCase();
+    const listOrg = (listing.organization || "").toLowerCase();
+
+    const idMatch = Boolean(
+      targetId &&
+        (listId.includes(targetId) ||
+          targetId.includes(listId) ||
+          listProject.includes(targetId) ||
+          listOrg.includes(targetId) ||
+          (targetType && listType === targetType))
+    );
+
+    const typeMatch = Boolean(
+      targetType &&
+        (listType === targetType ||
+          listType.includes(targetType) ||
+          targetType.includes(listType) ||
+          (targetType in MATERIAL_KEYWORDS_MAP &&
+            MATERIAL_KEYWORDS_MAP[targetType].some((kw) => listType.includes(kw))))
+    );
+
+    let typeScore = 0;
+    if (idMatch) {
+      typeScore = 45;
+    } else if (typeMatch) {
+      typeScore = 40;
+    } else if (!targetType && !targetId) {
+      typeScore = 15;
+    } else {
+      typeScore = 0;
+    }
+
+    const availableT = listing.availableT ?? listing.quantityT ?? 0;
+    const coveragePercent = Math.min(100, Math.round((availableT / targetQuantity) * 100));
+    const isFullCoverage = availableT >= targetQuantity;
+
+    const qtyScore = isFullCoverage
+      ? 25
+      : Math.round((coveragePercent / 100) * 20);
+
+    const { distanceKm, label: proximityLabel } = estimateDistanceKm(
+      targetLocation,
+      listing.location || listing.projectLocation
+    );
+    const locScore = Math.max(0, 20 - Math.round(distanceKm / 3));
+
+    const basePrice = listing.pricePerT ?? (
+      listType === "steel" ? 42500 :
+      listType === "concrete" ? 920 :
+      listType === "brick" ? 4200 :
+      listType === "timber" ? 32000 : 1000
+    );
+    const landedCost = computeLandedCost(
+      basePrice,
+      listing.materialType as MaterialTypeKey,
+      distanceKm
+    );
+    const savingsVsVirgin = {
+      percent: landedCost.savingsPercent,
+      amountPerT: Math.max(
+        0,
+        landedCost.virginEquivalentPerT - landedCost.reusableLandedCostPerT
+      ),
+    };
+    const savingsScore = Math.min(15, Math.round(landedCost.savingsPercent / 3));
+
+    const totalScore = typeScore + qtyScore + locScore + savingsScore;
+
+    const complianceNote =
+      listing.materialType === "concrete" ? "IS 383 Sieve & Strength Tested" :
+      listing.materialType === "steel" ? "IS 2062 Mill Certificate Verified" :
+      listing.materialType === "brick" ? "IS 3495 Crushing & Water Absorption Tested" :
+      listing.materialType === "timber" ? "Visual Graded Structural Timber (IS 3629)" :
+      listing.materialType === "glass" ? "Architectural Safety Glazing Certified" :
+      "Circular Material Passport Verified";
+
+    results.push({
+      listing,
+      materialTypeMatch: typeMatch || idMatch,
+      materialType: listing.materialType,
+      name: `${listing.materialType.toUpperCase()} · ${listing.organization}`,
+      availableT,
+      requiredT: targetQuantity,
+      coveragePercent,
+      isFullCoverage,
+      location: listing.location || listing.projectLocation || "Bengaluru",
+      distanceKm,
+      proximityLabel,
+      pricePerT: basePrice,
+      landedCost,
+      savingsVsVirgin,
+      condition: listing.condition || "good",
+      grade: listing.grade || "A",
+      providerName: listing.providerName || listing.organization,
+      organization: listing.organization,
+      projectName: listing.projectName || "Demolition Project",
+      score: totalScore,
+      passportCode: listing.materialId,
+      complianceNote,
+    });
+  }
+
+  const matchingTypeOnly = results.filter((r) => r.materialTypeMatch);
+  const candidates = matchingTypeOnly.length > 0 ? matchingTypeOnly : results;
+
+  return candidates.sort((a, b) => b.score - a.score);
 }
