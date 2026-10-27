@@ -40,13 +40,20 @@ export function createMonetizationService({model,provider,datasetModel,userModel
           } else if(item.productType==='auction_hosting') {
             const auction=auctionModel.byId(item.targetId);
             if(!auction||(auction.status==='cancelled'&&auction.hostingRefundable)) { model.update(item.id,'refund_pending',now());provider.createRefund({providerReference:item.providerReference,amountMinor:item.amountMinor},deliver); }
-            else auctionModel.setHostingPaymentStatus(item.targetId,'paid',now());
+            else {
+              auctionModel.setHostingPaymentStatus(item.targetId,'paid',now());
+              if(auction.autoPublish) auctionModel.publish(item.targetId, auction.startsAt<=now()?'open':'scheduled', now());
+            }
           } else if(item.productType==='auction_participation') {
             const auction=auctionModel.byId(item.targetId);
             if(!auction||auction.status!=='open'||auction.endsAt<now()) { model.update(item.id,'refund_pending',now());provider.createRefund({providerReference:item.providerReference,amountMinor:item.amountMinor},deliver); }
             else model.saveParticipant({auctionId:item.targetId,userId:item.payerUserId,attemptId:item.id,status:'paid',joinedAt:now(),paidAt:now()});
           }
-        } else if(item.productType==='auction_participation')model.saveParticipant({auctionId:item.targetId,userId:item.payerUserId,attemptId:item.id,status:'failed',joinedAt:item.createdAt});
+        } else if(item.productType==='auction_hosting') {
+          auctionModel.setHostingPaymentStatus(item.targetId,'failed',now());
+        } else if(item.productType==='auction_participation') {
+          model.saveParticipant({auctionId:item.targetId,userId:item.payerUserId,attemptId:item.id,status:'failed',joinedAt:item.createdAt});
+        }
       } else if(event.type==='refund.processed'||event.type==='refund.failed') {
         if(item.status!=='refund_pending'||event.amountMinor!==item.amountMinor)return {ignored:true};
         model.update(item.id,event.type==='refund.processed'?'refunded':'failed',now());
@@ -56,14 +63,37 @@ export function createMonetizationService({model,provider,datasetModel,userModel
     });
   };
   const latestAttempts=userId=>model.attempts().filter(item=>item.payerUserId===userId);
-  const publicAttempt=item=>item&&({id:item.id,productType:item.productType,targetId:item.targetId,amountMinor:item.amountMinor,currency:item.currency,status:item.status,createdAt:item.createdAt,updatedAt:item.updatedAt,paidAt:item.paidAt,qrPayload:item.status==='pending'?item.qrPayload:undefined});
+  const publicAttempt=item=>item&&({id:item.id,productType:item.productType,targetId:item.targetId,amountMinor:item.amountMinor,currency:item.currency,status:item.status,providerReference:item.providerReference,createdAt:item.createdAt,updatedAt:item.updatedAt,paidAt:item.paidAt,qrPayload:item.status==='pending'?item.qrPayload:undefined});
 
   return {
     recordWebhook,
     createPremiumAttempt(user){requireThat(adminModel.statusFor(user.id)==='active','This account is suspended.',403);if(active(user.id))requireThat(false,'Premium is already active.',409);const pending=model.attempts().find(a=>a.payerUserId===user.id&&a.productType==='premium_subscription'&&a.status==='pending');return {attempt:publicAttempt(pending??createAttempt({payerUserId:user.id,productType:'premium_subscription',amountMinor:prices.premium_subscription}))};},
     createSponsorship(user,materialId,days){requireThat(user.activeWorkspace==='provider'&&user.workspaces?.includes('provider'),'Switch to your Provider workspace.',403);requireThat(targetOwned(materialId,user.id),'You do not own this material.',403);requireThat([7,14,30].includes(Number(days)),'Choose 7, 14, or 30 days.',400);const material=activeMaterial(materialId);requireThat(material,'Only an active material listing can be sponsored.',409);const found=model.placements().find(p=>p.materialId===materialId&&p.status==='active'&&p.expiresAt>now());requireThat(!found,'This listing is already sponsored.',409);const prefix=`${materialId}:`;const pending=model.attempts().find(item=>item.productType==='sponsored_listing'&&item.targetId?.startsWith(prefix)&&item.payerUserId===user.id&&item.status==='pending');if(pending)return {attempt:publicAttempt(pending)};const targetId=`${materialId}:${Number(days)}`;const old=model.attemptForTarget('sponsored_listing',targetId,user.id);return {attempt:publicAttempt(old?.status==='pending'?old:createAttempt({payerUserId:user.id,productType:'sponsored_listing',targetId,amountMinor:Math.ceil(prices.sponsored_listing*Number(days)/7)}))};},
-    joinAuction(user,auctionId){requireThat(user.activeWorkspace==='receiver'&&user.workspaces?.includes('receiver')&&user.receiverId,'Switch to your Receiver workspace.',403);requireThat(adminModel.statusFor(user.id)==='active','This account is suspended.',403);const auction=auctionModel.byId(auctionId);requireThat(auction&&auction.hostingPaymentStatus==='paid'&&auction.status==='open'&&auction.endsAt>=now(),'Auction is not open for participation.',409);requireThat(auction.providerUserId!==user.id,'The material Provider cannot join their auction.',403);const participant=model.participant(auctionId,user.id);if(participant?.status==='paid')return {joined:true};const pending=model.attemptForTarget('auction_participation',auctionId,user.id);const payment=pending??createAttempt({payerUserId:user.id,productType:'auction_participation',targetId:auctionId,amountMinor:prices.auction_participation});model.saveParticipant({auctionId,userId:user.id,attemptId:payment.id,status:'pending',joinedAt:participant?.joined_at??now()});return {joined:false,attempt:publicAttempt(payment)};},
+    joinAuction(user,auctionId){
+      requireThat(user.activeWorkspace==='receiver'&&user.workspaces?.includes('receiver')&&user.receiverId,'Switch to your Receiver workspace.',403);
+      requireThat(adminModel.statusFor(user.id)==='active','This account is suspended.',403);
+      const auction=auctionModel.byId(auctionId);
+      requireThat(auction&&auction.hostingPaymentStatus==='paid'&&auction.isPublished!==false&&auction.status==='open'&&auction.endsAt>=now(),'Auction is not open for participation.',409);
+      requireThat(auction.providerUserId!==user.id,'The material Provider cannot join their auction.',403);
+      const participant=model.participant(auctionId,user.id);
+      if(participant?.status==='paid')return {joined:true,status:'paid'};
+
+      const feeMinor=auction.participationFeeMinor;
+      if(!feeMinor||feeMinor<=0){
+        model.saveParticipant({auctionId,userId:user.id,attemptId:null,status:'paid',joinedAt:participant?.joinedAt??now(),paidAt:now()});
+        return {joined:true,status:'paid',requiresFee:false};
+      }
+
+      const existing = model.attemptForTarget('auction_participation', auctionId, user.id);
+      const payment = (existing && existing.status === 'pending')
+        ? existing
+        : createAttempt({ payerUserId: user.id, productType: 'auction_participation', targetId: auctionId, amountMinor: feeMinor });
+      model.saveParticipant({ auctionId, userId: user.id, attemptId: payment.id, status: 'pending', joinedAt: participant?.joinedAt ?? now() });
+      return { joined: false, status: 'pending', requiresFee: true, attempt: publicAttempt(payment) };
+    },
     hasParticipation(auctionId,userId){return model.participantStatus(auctionId,userId)==='paid';},
+    participantStatus(auctionId,userId){return model.participantStatus(auctionId,userId);},
+    participant(auctionId,userId){return model.participant(auctionId,userId);},
     hostingAttempt(auctionId,userId){const item=model.attemptForTarget('auction_hosting',auctionId,userId);return publicAttempt(item);},
     afterAuctionCancel(auctionId,userId,refundable,reason='Provider cancelled auction before start'){
       auctionModel.setHostingRefundable(auctionId,refundable,now());

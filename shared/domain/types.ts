@@ -66,6 +66,8 @@ export interface Project {
   surveyedAt: string;
   lastActivityAt: string;
   geo?: GeoPoint;
+  ownerId?: string;
+  isOwner?: boolean;
 }
 
 export type ListingStatus = "draft" | "published" | "paused" | "archived";
@@ -109,10 +111,22 @@ export interface MaterialPassport {
   reviewedAt?: string;
   reviewedBy?: string;
   verificationAudit?: PassportVerificationAuditEntry[];
+  /** Whether the listing terms are open to bilateral negotiation. Defaults to true; false for Quick Publish. */
+  allowNegotiation?: boolean;
+  /** True when material was published via the Quick Publish flow with mandatory fixed terms. */
+  isQuickPublished?: boolean;
 }
 
-export type MaterialUpdate = Pick<MaterialPassport, "type" | "quantityT" | "condition" | "grade"> & { surveyNotes: string; pricePerT: number | null; availableFrom: string | null; reusable?: boolean; geo?: GeoPoint; };
-export type DemandUpdate = Pick<DemandRecord, "materialType" | "requiredT" | "period" | "location"> & { notes: string; budgetPerT: number | null };
+export type MaterialUpdate = Pick<MaterialPassport, "type" | "quantityT" | "condition" | "grade"> & {
+  surveyNotes: string;
+  pricePerT: number | null;
+  availableFrom: string | null;
+  reusable?: boolean;
+  allowNegotiation?: boolean;
+  isQuickPublished?: boolean;
+  geo?: GeoPoint;
+};
+export type DemandUpdate = Partial<Pick<DemandRecord, "materialType" | "requiredT" | "period" | "location">> & { notes?: string; budgetPerT?: number | null; status?: DemandStatus; geo?: GeoPoint };
 
 export type EvidenceKind =
   | "survey-sheet"
@@ -215,6 +229,8 @@ export interface ProviderMaterialListing {
   reviewedAt?: string;
   reviewedBy?: string;
   verificationAudit?: PassportVerificationAuditEntry[];
+  allowNegotiation?: boolean;
+  isQuickPublished?: boolean;
 }
 
 export interface TransactionContact {
@@ -517,6 +533,8 @@ export interface DemandRecord {
   archivedAt?: string;
   /** Hidden backing request for an auction winner's ordinary negotiation. */
   auctionId?: string;
+  isOwner?: boolean;
+  ownerId?: string;
 }
 
 export interface SupportRequest {

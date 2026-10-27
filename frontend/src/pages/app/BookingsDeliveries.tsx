@@ -1,5 +1,6 @@
 import { cn, materialTypeLabel } from "@/utils";
-import { ambientMedia, materialMediaFor } from "@/config/appMedia";
+import { ambientMedia } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { motion, useReducedMotion } from "motion/react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import PageMeta from "@/components/common/PageMeta";
@@ -147,7 +148,6 @@ export function OrderCompactSummaryCard({
 }) {
   const { dataset } = useGreenLoopStore();
   const { booking, material } = facts;
-  const media = materialMediaFor(material?.type ?? "concrete");
   const slot = dataset.slots.find((s) => s.id === booking.slotId);
 
   const statusInfo = getCompactStatus(facts, dataset);
@@ -173,12 +173,14 @@ export function OrderCompactSummaryCard({
           : "border-gray-200/90 bg-white hover:border-gray-300 dark:border-steel-800 dark:bg-[#16271e]"
       )}
     >
-      <img
-        src={media.src}
-        alt={materialTitle}
-        loading="lazy"
-        className="size-16 rounded-xl object-cover shrink-0 border border-gray-100 shadow-2xs dark:border-steel-800"
-      />
+      <div className="size-16 rounded-xl overflow-hidden shrink-0 border border-gray-100 shadow-2xs dark:border-steel-800">
+        <MaterialCoverImage
+          material={material ?? { id: booking.materialId, name: materialTitle }}
+          compact
+          alt={materialTitle}
+          className="size-full object-cover"
+        />
+      </div>
 
       <div className="flex flex-1 flex-col justify-between self-stretch min-w-0 py-0.5">
         <div className="flex items-center justify-between gap-2">
@@ -392,30 +394,35 @@ export default function BookingsDeliveries() {
         /* ----------------------------------------------------------- */
         <>
           {/* Cinematic Hero */}
-          <section className="relative isolate" aria-labelledby="my-orders-title">
-            <div className="relative h-[250px] overflow-hidden sm:h-[280px] lg:h-[300px]">
+          <section className="relative isolate shadow-[0_6px_20px_-4px_rgba(10,25,16,0.12)] dark:shadow-[0_6px_20px_-4px_rgba(0,0,0,0.4)]" aria-labelledby="my-orders-title">
+            <div className="relative h-[270px] overflow-hidden sm:h-[300px] lg:h-[320px]">
               <img
                 src={ambientMedia.authTruck.src}
                 alt={ambientMedia.authTruck.alt}
                 className={`absolute inset-0 size-full object-cover ${reduceMotion ? "" : "motion-safe:animate-gl-hero-zoom"}`}
               />
-              <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-[#0a1c10]/85 via-[#0a1c10]/60 to-[#0a1c10]/15" />
-              <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#f6f5f0] to-transparent dark:from-[#101913]" />
+              <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-[#0a1c10]/88 via-[#0a1c10]/60 to-[#0a1c10]/20" />
+              {/* Subtle, soft bottom fade — short and light so truck and road remain crisp */}
+              <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[#f6f5f0]/45 via-[#f6f5f0]/15 to-transparent dark:from-[#101913]/55 dark:via-[#101913]/20 dark:to-transparent" />
 
               <motion.div
-                className="relative z-10 mx-auto flex h-full w-full max-w-[1600px] flex-col justify-center px-5 pt-12 sm:px-9 lg:px-12 xl:px-16"
+                className="relative z-10 mx-auto flex h-full w-full max-w-[1600px] flex-col justify-center px-5 pt-18 pb-6 sm:px-9 sm:pt-20 sm:pb-7 lg:px-12 lg:pt-22 lg:pb-8 xl:px-16"
                 initial={reduceMotion ? false : { opacity: 0, y: 22 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, ease: EASE }}
               >
-                <p className="w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d8e5d9] backdrop-blur-sm sm:text-xs">
+                <p className="inline-flex items-center gap-1.5 w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d8e5d9] backdrop-blur-sm sm:text-xs">
+                  <span className="size-1.5 rounded-full bg-[#75e98b]" />
                   {activeWorkspace === "receiver" ? "Receiver Workspace" : "Operations"}
                 </p>
                 <h1 id="my-orders-title" className="mt-3 font-archivo text-3xl font-bold tracking-tight text-white drop-shadow-sm sm:text-4xl lg:text-5xl">
                   My <span className="text-[#6ee584]">Orders</span>
                 </h1>
+                <p className="mt-2 max-w-xl text-xs sm:text-sm text-white/85 leading-relaxed drop-shadow-sm">
+                  Track your material requests, deliveries, and transaction status across all your projects.
+                </p>
 
-                <dl className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-3">
+                <dl className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-3">
                   {([
                     { kind: "orders", value: counts.ALL.toLocaleString("en-IN"), label: "Total orders" },
                     { kind: "active", value: activeCount.toLocaleString("en-IN"), label: "Active" },
@@ -437,7 +444,7 @@ export default function BookingsDeliveries() {
           </section>
 
           {/* Filter Tabs + Search + Compact Cards Grid */}
-          <div className="mx-auto max-w-[1600px] px-4 pt-6 sm:px-6 lg:px-8">
+          <div className="relative z-10 mx-auto max-w-[1600px] px-4 pt-6 sm:px-6 lg:px-8">
             <div className="mb-6 flex flex-wrap items-center gap-2">
               {TABS.map((tab) => {
                 const active = activeTab === tab.key;
@@ -480,12 +487,19 @@ export default function BookingsDeliveries() {
 
             {/* Compact Order Summary Cards Grid */}
             {visibleBookings.length === 0 && visibleAwaitingOffers.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-steel-300 bg-white/60 px-6 py-16 text-center dark:border-steel-700 dark:bg-white/[0.02]">
+              <div className="rounded-2xl border border-dashed border-[#d8d6ce] bg-white/70 px-6 py-16 text-center dark:border-steel-700 dark:bg-white/[0.02]">
+                <span className="mx-auto mb-3.5 flex size-12 items-center justify-center rounded-2xl bg-[#edf5ee] text-[#2c6e43] dark:bg-[#253d2e] dark:text-[#8ee2a2]">
+                  <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                    <line x1="12" y1="22.08" x2="12" y2="12" />
+                  </svg>
+                </span>
                 <h2 className="font-archivo text-lg font-bold text-ink-900 dark:text-white">
                   {counts.ALL ? "No orders match this view" : "No orders yet"}
                 </h2>
                 <p className="mt-2 text-sm text-steel-600 dark:text-gray-400">
-                  {counts.ALL ? "Try a different tab or clear the search." : "Accepted material transactions will appear here once a booking is confirmed."}
+                  {counts.ALL ? "Try a different tab or clear the search." : "Your orders will appear here once you request or book materials."}
                 </p>
               </div>
             ) : (

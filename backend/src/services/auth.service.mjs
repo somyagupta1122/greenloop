@@ -101,8 +101,8 @@ export function createAuthService({ userModel, sessionModel, datasetModel, dataD
         return { status: 200, body: { user: authenticated.user }, headers: { 'Set-Cookie': authenticated.cookie } };
       }
       if (path.startsWith('/api/auth/demo-switch/') && req.method === 'GET' && !production) {
-        const role = path.split('/')[4];
-        const email = role === 'provider' ? 'provider@greenloop.demo' : 'receiver@greenloop.demo';
+        const target = path.split('/')[4];
+        const email = target === 'provider' ? 'provider@greenloop.demo' : target === 'receiver' ? 'receiver@greenloop.demo' : decodeURIComponent(target);
         const row = userModel.findByEmail(email);
         if (row) {
           const user = withSystemRole(userModel.toProfile(row));

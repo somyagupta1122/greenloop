@@ -3,6 +3,7 @@ import NegotiationPanel from "@/components/greenloop/NegotiationPanel";
 import StatusBadge from "@/components/greenloop/StatusBadge";
 import Button from "@/components/ui/button/Button";
 import { ambientMedia, materialMediaFor, receiverMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { useAuth } from "@/context/AuthContext.helpers";
 import { slotLedger } from "@shared/domain/capacity";
 import type { ReceiverDaySlot } from "@shared/domain/types";
@@ -110,7 +111,11 @@ export default function Bookings() {
               return (
                 <motion.article key={booking.id} initial={{ opacity: 0, y: 8 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: Math.min(index * 0.04, 0.2) }} className="grid overflow-hidden border border-[#e5e2da] bg-white shadow-[0_2px_10px_rgba(26,42,31,0.035)] transition hover:border-[#bfccbf] dark:border-steel-800 dark:bg-[#17251d] dark:hover:border-[#506957] sm:grid-cols-[140px_minmax(0,1fr)_160px] rounded-surface">
                   <div className="relative min-h-[112px] overflow-hidden bg-[#ecebe5] dark:bg-[#24372b]">
-                    <img src={photo.src} alt={photo.alt} loading="lazy" className="absolute inset-0 size-full object-cover" />
+                    <MaterialCoverImage
+                      material={material ?? { id: booking.materialId }}
+                      alt={photo.alt}
+                      className="absolute inset-0 size-full object-cover"
+                    />
                   </div>
                   <div className="min-w-0 p-3.5 sm:p-4">
                     <div className="flex flex-wrap items-center gap-2">

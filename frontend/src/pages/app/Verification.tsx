@@ -2,7 +2,8 @@ import PageMeta from "@/components/common/PageMeta";
 import EventLog from "@/components/greenloop/EventLog";
 import StatusBadge from "@/components/greenloop/StatusBadge";
 import VerificationDetails from "@/components/greenloop/VerificationDetails";
-import { ambientMedia, materialMediaFor } from "@/config/appMedia";
+import { ambientMedia } from "@/config/appMedia";
+import { getMaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { eventsForSubjects } from "@/domain/events";
 import type { VerificationRecord } from "@shared/domain/types";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
@@ -32,72 +33,99 @@ export default function Verification() {
         description="Evidence-backed records of loads received and accepted by material receivers."
       />
 
-      <header className="relative mb-6 min-h-48 overflow-hidden border border-ink-900 bg-ink-900 sm:min-h-52 rounded-surface">
+      {/* Cinematic Full-Width Header Section matching Material Inventory & Active Demand */}
+      <section
+        className="relative isolate min-h-[260px] sm:min-h-[280px] lg:min-h-[300px] overflow-hidden bg-[#102218] text-white"
+        aria-labelledby="verification-page-title"
+      >
         <img
           src={ambientMedia.sortingFacility.src}
           alt={ambientMedia.sortingFacility.alt}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 -z-20 size-full object-cover object-[center_40%]"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-ink-950/95 via-ink-950/75 to-ink-950/25" />
-        <div className="relative flex min-h-48 flex-col justify-end p-5 text-white sm:min-h-52 sm:p-7">
-          <p className="eyebrow-label text-loop-300">GreenLoop operations</p>
-          <h1 className="mt-2 font-archivo font-bold tracking-tight gl-page-title">Proof of Recovery</h1>
-          <p className="mt-3 text-xs font-medium text-white/90 sm:text-sm">
-            Status: {dataset.verifications.length} {dataset.verifications.length === 1 ? "record" : "records"} · {totalAccepted.toFixed(1)} t accepted · {totalRejected.toFixed(1)} t rejected
-          </p>
+        {/* Dark overlays for high readability and green aesthetic */}
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#07160c]/92 via-[#0b1d12]/78 to-[#111e13]/40" aria-hidden="true" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#08180e]/95 via-transparent to-[#07140b]/30" aria-hidden="true" />
+
+        <div className="relative z-10 mx-auto flex w-full max-w-[1600px] flex-col justify-end px-5 pb-6 pt-20 sm:px-8 sm:pb-7 sm:pt-22 lg:px-10 lg:pb-8 lg:pt-24">
+          <div className="max-w-3xl">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-[#12251b]/45 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#d2dfd2] backdrop-blur-sm sm:text-xs">
+              <span className="size-1.5 rounded-full bg-[#75e98b]" />
+              GreenLoop Operations
+            </span>
+            <h1
+              id="verification-page-title"
+              className="mt-3 font-archivo text-3xl font-bold leading-[1.06] tracking-[-0.03em] text-white drop-shadow-[0_4px_20px_rgba(0,0,0,.45)] sm:text-4xl lg:text-[46px]"
+            >
+              Proof of Recovery
+            </h1>
+            <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-[#14251c]/65 px-4 py-1.5 text-xs font-medium text-white/90 backdrop-blur-md shadow-sm sm:text-sm">
+                <span className="size-1.5 rounded-full bg-[#75e98b]" />
+                <span>Status: {dataset.verifications.length} {dataset.verifications.length === 1 ? "record" : "records"}</span>
+                <span className="text-white/40">·</span>
+                <span>{totalAccepted.toFixed(1)} t accepted</span>
+                <span className="text-white/40">·</span>
+                <span>{totalRejected.toFixed(1)} t rejected</span>
+              </span>
+            </div>
+          </div>
         </div>
-      </header>
+      </section>
 
-      <AnimatePresence>
-        {totalRejected > 0 && (
-          <motion.section
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="mb-5 overflow-hidden border border-signal-200 bg-signal-50 px-4 py-3 dark:border-signal-500/40 dark:bg-signal-500/10 sm:px-5 rounded-surface"
-            aria-label="Intake discrepancies"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-archivo text-base font-bold text-signal-900 dark:text-signal-100">Intake Discrepancies</p>
-                <p className="mt-0.5 text-xs text-signal-800/80 dark:text-signal-200/80">Across all records, some material was rejected or differed from the dispatched plan.</p>
+      {/* Main Content Area matching Material Inventory & Active Demand */}
+      <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-7 lg:px-8 xl:px-10">
+        <AnimatePresence>
+          {totalRejected > 0 && (
+            <motion.section
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-5 overflow-hidden border border-signal-200 bg-signal-50 px-4 py-3 dark:border-signal-500/40 dark:bg-signal-500/10 sm:px-5 rounded-surface"
+              aria-label="Intake discrepancies"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-archivo text-base font-bold text-signal-900 dark:text-signal-100">Intake Discrepancies</p>
+                  <p className="mt-0.5 text-xs text-signal-800/80 dark:text-signal-200/80">Across all records, some material was rejected or differed from the dispatched plan.</p>
+                </div>
+                <div className="text-right">
+                  <span className="ledger-numeral text-2xl font-bold text-signal-700 dark:text-signal-400">{totalRejected.toFixed(1)} t</span>
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-signal-700 dark:text-signal-300">Rejected total</span>
+                </div>
               </div>
-              <div className="text-right">
-                <span className="ledger-numeral text-2xl font-bold text-signal-700 dark:text-signal-400">{totalRejected.toFixed(1)} t</span>
-                <span className="block text-xs font-semibold uppercase tracking-wider text-signal-700 dark:text-signal-300">Rejected total</span>
+            </motion.section>
+          )}
+        </AnimatePresence>
+
+        <div className="space-y-4">
+          {dataset.verifications.map((verification, index) => (
+            <motion.div
+              key={verification.id}
+              initial={{ opacity: 0, y: 14 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "-40px" }}
+              transition={{ delay: Math.min(index * 0.06, 0.24), duration: 0.35 }}
+            >
+              <VerificationRecordCard verification={verification} />
+            </motion.div>
+          ))}
+
+          {dataset.verifications.length === 0 && (
+            <section className="flex flex-col items-center justify-center border border-dashed border-steel-300 bg-white px-6 py-14 text-center dark:border-steel-700 dark:bg-white/[0.02] rounded-surface">
+              <div className="mb-4 flex size-12 items-center justify-center border border-steel-200 bg-steel-50 text-steel-500 dark:border-steel-700 dark:bg-white/[0.04]" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path d="M7 3.75h7l4 4v12.5H7a2 2 0 0 1-2-2v-12.5a2 2 0 0 1 2-2Z" />
+                  <path d="M14 3.75v4h4M8.5 13h7M8.5 16.5h7" />
+                </svg>
               </div>
-            </div>
-          </motion.section>
-        )}
-      </AnimatePresence>
-
-      <div className="space-y-4">
-        {dataset.verifications.map((verification, index) => (
-          <motion.div
-            key={verification.id}
-            initial={{ opacity: 0, y: 14 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-40px" }}
-            transition={{ delay: Math.min(index * 0.06, 0.24), duration: 0.35 }}
-          >
-            <VerificationRecordCard verification={verification} />
-          </motion.div>
-        ))}
-
-        {dataset.verifications.length === 0 && (
-          <section className="flex flex-col items-center justify-center border border-dashed border-steel-300 bg-white px-6 py-14 text-center dark:border-steel-700 dark:bg-white/[0.02] rounded-surface">
-            <div className="mb-4 flex size-12 items-center justify-center border border-steel-200 bg-steel-50 text-steel-500 dark:border-steel-700 dark:bg-white/[0.04]" aria-hidden="true">
-              <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <path d="M7 3.75h7l4 4v12.5H7a2 2 0 0 1-2-2v-12.5a2 2 0 0 1 2-2Z" />
-                <path d="M14 3.75v4h4M8.5 13h7M8.5 16.5h7" />
-              </svg>
-            </div>
-            <p className="eyebrow-label text-steel-500 dark:text-steel-400">No proof of recovery yet</p>
-            <h2 className="mt-2 font-archivo text-xl font-bold text-ink-900 dark:text-white sm:text-2xl">A recovery record appears after the receiver checks a load</h2>
-            <p className="mt-2 max-w-md text-sm text-steel-600 dark:text-gray-400">Send an approved load. The receiver records what arrived and accepted tonnes, with weighbridge ticket evidence.</p>
-            <Link to="/app/deliveries" className="mt-5 inline-flex min-h-10 items-center bg-ink-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-loop-700 dark:bg-white dark:text-ink-900">View deliveries</Link>
-          </section>
-        )}
+              <p className="eyebrow-label text-steel-500 dark:text-steel-400">No proof of recovery yet</p>
+              <h2 className="mt-2 font-archivo text-xl font-bold text-ink-900 dark:text-white sm:text-2xl">A recovery record appears after the receiver checks a load</h2>
+              <p className="mt-2 max-w-md text-sm text-steel-600 dark:text-gray-400">Send an approved load. The receiver records what arrived and accepted tonnes, with weighbridge ticket evidence.</p>
+              <Link to="/app/deliveries" className="mt-5 inline-flex min-h-10 items-center bg-ink-900 px-4 text-sm font-semibold text-white transition-colors hover:bg-loop-700 dark:bg-white dark:text-ink-900">View deliveries</Link>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -118,7 +146,6 @@ export function VerificationRecordCard({ verification }: { verification: Verific
   const acceptedVsPlan = verification.plannedT > 0
     ? Math.min(100, Math.max(0, (verification.acceptedT / verification.plannedT) * 100))
     : 0;
-  const media = materialMediaFor(material?.type ?? "concrete");
 
   const milestones = [
     { label: "Planned", value: `${verification.plannedT.toFixed(1)} t`, detail: booking ? formatStamp(booking.createdAt) : "Dispatch plan", complete: Boolean(booking) },
@@ -130,7 +157,7 @@ export function VerificationRecordCard({ verification }: { verification: Verific
   return (
     <article className="overflow-hidden border border-steel-200 bg-white shadow-sm shadow-ink-900/[0.03] dark:border-steel-800 dark:bg-white/[0.02] rounded-surface">
       <VerificationDetails
-        image={media.src}
+        image={getMaterialCoverImage(material) || ""}
         name={TYPE_LABEL[material?.type ?? ""] ?? material?.type ?? ""}
         status={t(verification.status === "pending" ? "verificationCards.pending" : verification.status === "rejected" ? "verificationCards.rejected" : "verificationCards.complete", { quantity: verification.acceptedT.toFixed(1) })}
       >

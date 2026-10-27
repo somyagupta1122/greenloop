@@ -50,6 +50,7 @@ export type AssistantIntent =
   | "check_compliance"
   | "request_material"
   | "check_orders"
+  | "check_drafts"
   | "negotiate_terms"
   | "general_help";
 
@@ -205,6 +206,9 @@ export function parseProcurementPrompt(
     /\b(?:check|view|show|track)\s*(?:my\s*)?(?:active\s*)?(?:delivery\s*tracking\s*(?:for\s*)?)?orders?\b/i.test(text) ||
     /\border\s*(?:BK|ORD)-\d+\b/i.test(text);
 
+  const isCheckDrafts =
+    /\b(?:my\s*drafts?|saved\s*drafts?|draft\s*requests?|draft\s*demands?|draft\s*orders?|view\s*drafts?|show\s*(?:my\s*)?drafts?|check\s*(?:my\s*)?drafts?|list\s*(?:my\s*)?drafts?|open\s*drafts?|^drafts?$)\b/i.test(text);
+
   const isCompareCosts =
     /\b(?:compare|comparison|virgin\s*benchmark|cost\s*savings?|savings?\s*vs\s*virgin|cheaper|how\s*much\s*(?:do\s*i\s*)?save)\b/i.test(text);
 
@@ -222,6 +226,8 @@ export function parseProcurementPrompt(
     intent = "create_passport";
   } else if (isCheckOrders) {
     intent = "check_orders";
+  } else if (isCheckDrafts) {
+    intent = "check_drafts";
   } else if (isCompareCosts) {
     intent = "compare_costs";
   } else if (isCompliance) {
@@ -232,11 +238,11 @@ export function parseProcurementPrompt(
     intent = "general_help";
   }
 
-  // 2. Manage filter persistence: New independent tasks (passport, orders, help) must NOT inherit old material search constraints
+  // 2. Manage filter persistence: New independent tasks (passport, orders, drafts, help) must NOT inherit old material search constraints
   const isReset = /\b(?:clear|reset|remove)\s*(?:all\s*)?filters?\b/i.test(text);
   let extracted: ExtractedRequirements = {};
 
-  if (!isReset && intent !== "create_passport" && intent !== "check_orders" && intent !== "general_help") {
+  if (!isReset && intent !== "create_passport" && intent !== "check_orders" && intent !== "check_drafts" && intent !== "general_help") {
     // Only persist ongoing search refinement if remaining in material search/comparison context
     extracted = { ...existingState };
   }

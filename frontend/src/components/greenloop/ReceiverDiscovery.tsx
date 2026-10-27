@@ -3,7 +3,7 @@ import FacilityResearch from "@/components/greenloop/FacilityResearch";
 import MatchDetailsPanel from "@/components/greenloop/MatchDetailsPanel";
 import SearchFilterBar from "@/components/greenloop/SearchFilterBar";
 import { useAuth } from "@/context/AuthContext.helpers";
-import { contextualMatch, evaluateMatch } from "@shared/domain/capacity";
+import { contextualMatch, evaluateMatch, computeMaterialLedger } from "@shared/domain/capacity";
 import type { AllocationCandidate, GreenLoopDataset, MaterialPassport, MaterialTypeKey, ReceiverFacility } from "@shared/domain/types";
 import { formatDate, materialTypeLabel } from "@/utils";
 import { useMemo, useState, useEffect } from "react";
@@ -54,6 +54,11 @@ export default function ReceiverDiscovery({ dataset }: { dataset: GreenLoopDatas
   const targetedMaterial: MaterialPassport | undefined = useMemo(() => {
     return providerMaterials.find((m) => m.id === selectedMaterialId);
   }, [providerMaterials, selectedMaterialId]);
+
+  const targetedMaterialLedger = useMemo(() => {
+    if (!targetedMaterial) return null;
+    return computeMaterialLedger(targetedMaterial, dataset.bookings, 0, dataset.verifications);
+  }, [targetedMaterial, dataset.bookings, dataset.verifications]);
 
   const providerMaterialTypes = useMemo(() => {
     return [...new Set(providerMaterials.map((m) => m.type))];
@@ -285,7 +290,18 @@ export default function ReceiverDiscovery({ dataset }: { dataset: GreenLoopDatas
               <h3 className="font-archivo text-base font-bold text-ink-900 dark:text-white">
                 {targetedMaterial.name || materialTypeLabel(targetedMaterial.type)} · {targetedMaterial.quantityT} t ({targetedMaterial.id})
               </h3>
-              <p className="text-xs text-steel-600 dark:text-gray-400">
+              <div className="mt-1 flex items-center gap-2">
+                {targetedMaterialLedger && targetedMaterialLedger.availableT > 0 ? (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    {targetedMaterialLedger.availableT.toFixed(1)} t surplus available to allocate
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                    0.0 t surplus available (all {targetedMaterial.quantityT} t committed or reserved)
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-steel-600 dark:text-gray-400">
                 Showing verified facilities with active demand or intake capacity for {materialTypeLabel(targetedMaterial.type)}.
               </p>
             </div>
@@ -619,12 +635,26 @@ export default function ReceiverDiscovery({ dataset }: { dataset: GreenLoopDatas
                       Offer Material →
                     </Link>
                   ) : targetedMaterial ? (
-                    <Link
-                      to={`/app/materials?allocate=${encodeURIComponent(targetedMaterial.id)}&receiver=${encodeURIComponent(receiver.id)}`}
-                      className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#164b2d] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#22633e]"
-                    >
-                      Allocate Surplus Material →
-                    </Link>
+                    (targetedMaterialLedger?.availableT ?? 0) > 0 ? (
+                      <Link
+                        to={`/app/materials?allocate=${encodeURIComponent(targetedMaterial.id)}&receiver=${encodeURIComponent(receiver.id)}`}
+                        className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#164b2d] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#22633e]"
+                      >
+                        Allocate Surplus Material →
+                      </Link>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex min-h-10 items-center justify-center rounded-xl border border-amber-200 bg-amber-50 px-3.5 text-xs font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                          No Surplus Available (0.0 t)
+                        </span>
+                        <Link
+                          to={`/app/materials/${targetedMaterial.id}`}
+                          className="inline-flex min-h-10 items-center justify-center rounded-xl border border-steel-300 bg-white px-3.5 text-xs font-semibold text-steel-700 shadow-2xs hover:bg-steel-50 dark:border-steel-700 dark:bg-[#1a2b21] dark:text-steel-200 transition"
+                        >
+                          View Passport
+                        </Link>
+                      </div>
+                    )
                   ) : (
                     <Link
                       to={`/app/materials?receiver=${encodeURIComponent(receiver.id)}`}

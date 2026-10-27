@@ -76,7 +76,78 @@ const QUICK_ACTIONS: QuickAction[] = [
       </svg>
     ),
   },
+  {
+    id: "check-drafts",
+    label: "Check saved drafts",
+    prompt: "Show my saved drafts",
+    icon: (className = "size-4") => (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="16" y1="13" x2="8" y2="13" />
+        <line x1="16" y1="17" x2="8" y2="17" />
+        <polyline points="10 9 9 9 8 9" />
+      </svg>
+    ),
+  },
 ];
+
+function formatAssistantText(text: string): React.ReactNode {
+  const lines = text.split("\n");
+  return lines.map((line, lIdx) => {
+    const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
+    const parts: (string | React.ReactElement)[] = [];
+    let lastIdx = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = linkRegex.exec(line)) !== null) {
+      if (match.index > lastIdx) {
+        parts.push(line.substring(lastIdx, match.index));
+      }
+      const label = match[1];
+      const url = match[2];
+      parts.push(
+        <Link
+          key={`${lIdx}-${match.index}-${url}`}
+          to={url}
+          className="font-semibold text-[#00e599] underline decoration-[#00e599]/40 underline-offset-2 hover:decoration-[#00e599] hover:text-[#5cffc0]"
+        >
+          {label}
+        </Link>
+      );
+      lastIdx = match.index + match[0].length;
+    }
+    if (lastIdx < line.length) {
+      parts.push(line.substring(lastIdx));
+    }
+
+    const formattedParts: React.ReactNode[] = [];
+    parts.forEach((part, pIdx) => {
+      if (typeof part !== "string") {
+        formattedParts.push(part);
+      } else {
+        const boldParts = part.split(/(\*\*[^*]+\*\*)/g);
+        boldParts.forEach((bPart, bIdx) => {
+          if (bPart.startsWith("**") && bPart.endsWith("**")) {
+            formattedParts.push(
+              <strong key={`${lIdx}-${pIdx}-${bIdx}`} className="font-semibold text-white">
+                {bPart.slice(2, -2)}
+              </strong>
+            );
+          } else if (bPart) {
+            formattedParts.push(bPart);
+          }
+        });
+      }
+    });
+
+    return (
+      <span key={lIdx} className="block min-h-[1.1rem]">
+        {formattedParts.length > 0 ? formattedParts : "\u00A0"}
+      </span>
+    );
+  });
+}
 
 export default function FloatingAssistant() {
   const [isOpen, setIsOpen] = useState(false);
@@ -195,6 +266,39 @@ export default function FloatingAssistant() {
           text: `**Landed Cost Savings vs Virgin Benchmarks**:\n\n• **Crushed Concrete (IS 383 Grade A)**:\n  - Delivered Landed: **₹920/tonne**\n  - Virgin Aggregate: **₹1,450/tonne**\n  - **Savings: 36.5%**\n\n• **Structural Steel Beams (IS 2062)**:\n  - Delivered Landed: **₹42,500/tonne**\n  - Virgin Structural Steel: **₹68,000/tonne**\n  - **Savings: 37.5%**\n\n*Landed costs include transport, transit insurance, handling, and GST.*`,
           intent: "compare_costs",
         };
+      } else if (parsed.intent === "check_drafts") {
+        const userDrafts = dataset.demands.filter(
+          (d) =>
+            d.status === "DRAFT" &&
+            (d.isOwner ||
+              (user?.id && d.ownerId === user.id) ||
+              (user?.receiverId && d.receiverId === user.receiverId) ||
+              !user)
+        );
+        if (userDrafts.length === 0) {
+          assistantMsg = {
+            id: `asst-${Date.now()}`,
+            sender: "assistant",
+            timestamp: new Date().toISOString(),
+            text: `**No Saved Drafts Found**\n\nYou currently have **0 saved draft requisitions** in your workspace.\n\n**To save a draft:**\n• Browse materials and save custom requirements in the [Material Requisitions](/app/receiver/demand?tab=drafts) hub.\n• Or ask me to request any material and click "Save as Draft".`,
+            intent: "check_drafts",
+          };
+        } else {
+          const list = userDrafts
+            .slice(0, 4)
+            .map((d) => {
+              const name = d.materialType ? materialTypeLabel(d.materialType) : "Material Requirement";
+              return `• **Draft #${d.id}**: **${d.requiredT} t** of **${name}**\n  - Location: ${d.location || "Unspecified"}\n  - Action: [Resume & Publish](/app/receiver/demand?tab=drafts&demand=${d.id})`;
+            })
+            .join("\n\n");
+          assistantMsg = {
+            id: `asst-${Date.now()}`,
+            sender: "assistant",
+            timestamp: new Date().toISOString(),
+            text: `**Saved Draft Requisitions (${userDrafts.length})**\n\nFound **${userDrafts.length} saved draft(s)** on file for your account:\n\n${list}\n\nYou can review, edit, or publish all drafts in the [Demands Hub](/app/receiver/demand?tab=drafts).`,
+            intent: "check_drafts",
+          };
+        }
       } else if (text.toLowerCase().includes("how to use") || text.toLowerCase().includes("website guide") || text.toLowerCase().includes("what can you do")) {
         assistantMsg = {
           id: `asst-${Date.now()}`,
@@ -380,8 +484,8 @@ export default function FloatingAssistant() {
                           : "bg-[#122018] text-white/90 border border-white/10 rounded-tl-xs"
                       }`}
                     >
-                      <div className="prose prose-invert prose-xs max-w-none space-y-1.5 whitespace-pre-line">
-                        {msg.text}
+                      <div className="space-y-1 text-xs leading-relaxed">
+                        {formatAssistantText(msg.text)}
                       </div>
 
                       {/* Display Matched Material Cards if any */}

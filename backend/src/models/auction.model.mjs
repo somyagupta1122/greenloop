@@ -6,7 +6,12 @@ const mapAuction = row => row && ({
   minimumIncrementMinor: row.minimum_increment_minor, reservePriceMinor: row.reserve_price_minor ?? undefined,
   status: row.status, winnerUserId: row.winner_user_id ?? undefined, winningBidId: row.winning_bid_id ?? undefined,
   negotiationOfferId: row.negotiation_offer_id ?? undefined, bookingId: row.booking_id ?? undefined,
-  createdAt: row.created_at, updatedAt: row.updated_at, closedAt: row.closed_at ?? undefined, hostingPaymentStatus: row.hosting_payment_status ?? 'paid', hostingRefundable: Boolean(row.hosting_refundable),
+  createdAt: row.created_at, updatedAt: row.updated_at, closedAt: row.closed_at ?? undefined,
+  hostingPaymentStatus: row.hosting_payment_status ?? 'paid',
+  hostingRefundable: Boolean(row.hosting_refundable),
+  isPublished: row.is_published === undefined ? true : Boolean(row.is_published),
+  participationFeeMinor: row.participation_fee_minor !== undefined ? row.participation_fee_minor : null,
+  autoPublish: row.auto_publish === undefined ? true : Boolean(row.auto_publish),
 });
 const mapBid = row => row && ({ id: row.id, auctionId: row.auction_id, receiverUserId: row.receiver_user_id, amountMinor: row.amount_minor, placedAt: row.placed_at });
 const mapAward = row => row && ({ id: row.id, auctionId: row.auction_id, receiverUserId: row.receiver_user_id, bidId: row.bid_id, status: row.status, negotiationOfferId: row.negotiation_offer_id ?? undefined, bookingId: row.booking_id ?? undefined, awardedAt: row.awarded_at, expiresAt: row.expires_at, updatedAt: row.updated_at });
@@ -20,6 +25,16 @@ export function createAuctionModel(db) {
       const id = randomUUID();
       db.prepare(`INSERT INTO auctions (id,material_id,provider_user_id,quantity_t,starts_at,ends_at,minimum_increment_minor,reserve_price_minor,status,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id,input.materialId,input.providerUserId,input.quantityT,input.startsAt,input.endsAt,input.minimumIncrementMinor,input.reservePriceMinor ?? null,input.status,input.createdAt,input.createdAt);
+      const cols = new Set(db.prepare('PRAGMA table_info(auctions)').all().map(c => c.name));
+      if (cols.has('is_published') && input.isPublished !== undefined) {
+        db.prepare('UPDATE auctions SET is_published=? WHERE id=?').run(input.isPublished ? 1 : 0, id);
+      }
+      if (cols.has('participation_fee_minor') && input.participationFeeMinor !== undefined) {
+        db.prepare('UPDATE auctions SET participation_fee_minor=? WHERE id=?').run(input.participationFeeMinor, id);
+      }
+      if (cols.has('auto_publish') && input.autoPublish !== undefined) {
+        db.prepare('UPDATE auctions SET auto_publish=? WHERE id=?').run(input.autoPublish ? 1 : 0, id);
+      }
       return byId(id);
     },
     byId,
@@ -31,6 +46,8 @@ export function createAuctionModel(db) {
     },
     cancel(id,at) { return Number(db.prepare("UPDATE auctions SET status='cancelled',updated_at=? WHERE id=? AND status IN ('scheduled','open') AND NOT EXISTS (SELECT 1 FROM auction_bids WHERE auction_id=?)").run(at,id,id).changes)===1; },
     setStatus(id,status,at,closedAt=undefined) { db.prepare('UPDATE auctions SET status=?,updated_at=?,closed_at=COALESCE(?,closed_at) WHERE id=?').run(status,at,closedAt ?? null,id); return byId(id); },
+    setPublished(id,isPublished,at) { db.prepare('UPDATE auctions SET is_published=?,updated_at=? WHERE id=?').run(isPublished ? 1 : 0, at, id); return byId(id); },
+    publish(id,status,at) { db.prepare("UPDATE auctions SET is_published=1,status=?,updated_at=? WHERE id=?").run(status,at,id); return byId(id); },
     addBid({auctionId,receiverUserId,amountMinor,placedAt}) { const id=randomUUID(); db.prepare('INSERT INTO auction_bids VALUES (?,?,?,?,?)').run(id,auctionId,receiverUserId,amountMinor,placedAt); return mapBid({id,auction_id:auctionId,receiver_user_id:receiverUserId,amount_minor:amountMinor,placed_at:placedAt}); },
     bidsFor,
     highestBid(id) { return mapBid(db.prepare('SELECT * FROM auction_bids WHERE auction_id=? ORDER BY amount_minor DESC, placed_at ASC, id ASC LIMIT 1').get(id)); },
@@ -42,7 +59,18 @@ export function createAuctionModel(db) {
     linkNegotiation(id,offerId,at) { db.prepare("UPDATE auction_awards SET negotiation_offer_id=?,updated_at=? WHERE id=(SELECT id FROM auction_awards WHERE auction_id=? AND status='awarded' ORDER BY awarded_at DESC LIMIT 1)").run(offerId,at,id); db.prepare("UPDATE auctions SET negotiation_offer_id=?,updated_at=? WHERE id=?").run(offerId,at,id); },
     linkBooking(id,bookingId,at) { db.prepare('UPDATE auctions SET booking_id=?,status=\'completed\',updated_at=? WHERE id=?').run(bookingId,at,id); },
     setWinner(id,userId,bidId,at) { db.prepare("UPDATE auctions SET status='awarded',winner_user_id=?,winning_bid_id=?,updated_at=? WHERE id=?").run(userId,bidId,at,id); },
-    setHostingPaymentStatus(id,status,at) { db.prepare('UPDATE auctions SET hosting_payment_status=?,updated_at=? WHERE id=?').run(status,at,id);return byId(id); },
+    setHostingPaymentStatus(id,status,at) {
+      try {
+        db.prepare('UPDATE auctions SET hosting_payment_status=?,updated_at=? WHERE id=?').run(status,at,id);
+      } catch (err) {
+        if (status === 'failed') {
+          db.prepare('UPDATE auctions SET hosting_payment_status=?,updated_at=? WHERE id=?').run('pending',at,id);
+        } else {
+          throw err;
+        }
+      }
+      return byId(id);
+    },
     setHostingRefundable(id,refundable,at) { db.prepare('UPDATE auctions SET hosting_refundable=?,updated_at=? WHERE id=?').run(refundable?1:0,at,id);return byId(id); },
   };
 }
