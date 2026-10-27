@@ -1,13 +1,14 @@
 import PageMeta from "@/components/common/PageMeta";
 import AddressLocation from "@/components/greenloop/AddressLocation";
-import { LocationMap } from "@/components/greenloop/LocationMap";
+import { InteractiveLocationMap } from "@/components/greenloop/InteractiveLocationMap";
 import { materialMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import type { Evidence, GeoPoint, MaterialCondition, MaterialGrade, MaterialPassport, MaterialTypeKey } from "@shared/domain/types";
 import { uploadFile } from "@/lib/api";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { cn, materialTypeLabel } from "@/utils";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
@@ -35,9 +36,20 @@ export default function NewSurvey() {
     return draftIdParam ? dataset.materials.find((m) => m.id === draftIdParam) : null;
   }, [draftIdParam, dataset.materials]);
   
-  const [step, setStep] = useState(1);
-  const [projectId, setProjectId] = useState(location.state?.projectId || params.get("project") || dataset.projects[0]?.id || "");
-  const [projectGeo, setProjectGeo] = useState<GeoPoint | undefined>(() => dataset.projects.find((project) => project.id === (location.state?.projectId || params.get("project") || dataset.projects[0]?.id))?.geo);
+  const ownedProjects = useMemo(() => {
+    return dataset.projects.filter((p) => p.isOwner !== false);
+  }, [dataset.projects]);
+
+  const requestedProjectId = location.state?.projectId || params.get("project");
+  const initialProject = dataset.projects.find((p) => p.id === requestedProjectId && p.isOwner !== false)
+    || dataset.projects.find((p) => p.isOwner !== false);
+
+  const [step, setStep] = useState(() => {
+    const s = Number(params.get("step"));
+    return s >= 1 && s <= 5 ? s : 1;
+  });
+  const [projectId, setProjectId] = useState(initialProject?.id || "");
+  const [projectGeo, setProjectGeo] = useState<GeoPoint | undefined>(() => initialProject?.geo);
   const [type, setType] = useState<MaterialTypeKey>("concrete");
   const [customName, setCustomName] = useState("");
   const [unit, setUnit] = useState("tonnes");
@@ -52,9 +64,9 @@ export default function NewSurvey() {
   const [reusable, setReusable] = useState(false);
   const [surveyNotes, setSurveyNotes] = useState("");
   const [confidence] = useState("0.85");
-  const [showProjectForm, setShowProjectForm] = useState(dataset.projects.length === 0);
+  const [showProjectForm, setShowProjectForm] = useState(() => !dataset.projects.some((p) => p.isOwner !== false));
   const [projectName, setProjectName] = useState("");
-  const [projectLocation, setProjectLocation] = useState(() => dataset.projects.find(project => project.id === (location.state?.projectId || params.get("project") || dataset.projects[0]?.id))?.location ?? "");
+  const [projectLocation, setProjectLocation] = useState(() => initialProject?.location ?? "");
   const [creatingProject, setCreatingProject] = useState(false);
   const [projectError, setProjectError] = useState("");
   const [evidence, setEvidence] = useState<Evidence[]>([]);
@@ -142,7 +154,7 @@ export default function NewSurvey() {
     }
   };
 
-  const handleSave = async (publishStatus: "published" | "draft" = "published") => {
+  const handleSave = async (publishStatus: "published" | "draft" = "published", isQuickPublish = false) => {
     if (uploading || isSavingDraft) return;
     const quantityValue = Number(quantity);
     if (publishStatus === "published") {
@@ -156,14 +168,32 @@ export default function NewSurvey() {
         setStep(1);
         return;
       }
+      if (isQuickPublish) {
+        if (!pricePerT || !Number.isFinite(Number(pricePerT)) || Number(pricePerT) <= 0) {
+          setValidationError("⚡ Quick Publish requires fixed, non-negotiable terms. Please enter a valid Price per tonne (₹). (Optional pricing is only for Standard Passports open to negotiation.)");
+          setStep(2);
+          return;
+        }
+        if (!availableFrom || !availableFrom.trim()) {
+          setValidationError("⚡ Quick Publish requires fixed terms. Please select an Available From date. (Optional dates are only for Standard Passports open to negotiation.)");
+          setStep(2);
+          return;
+        }
+      }
     }
-    const resolvedProjectId = projectId || dataset.projects[0]?.id;
+    const owned = dataset.projects.filter((p) => p.isOwner !== false);
+    const resolvedProjectId = projectId || (existingDraft ? existingDraft.projectId : owned[0]?.id);
     if (publishStatus === "published" && !resolvedProjectId) {
-      setValidationError("Choose or create the project location for this material.");
+      setValidationError(isQuickPublish ? "⚡ Quick Publish requires a Project Location. Please choose or create the project location." : "Choose or create the project location for this material.");
       setStep(3);
       return;
     }
     const targetProject = dataset.projects.find((p) => p.id === resolvedProjectId);
+    if (targetProject && targetProject.isOwner === false) {
+      setValidationError("You do not have permission to add materials to this project. Please select or create a project owned by your workspace.");
+      setStep(3);
+      return;
+    }
     const resolvedGeo = projectGeo || targetProject?.geo;
     setValidationError("");
 
@@ -179,6 +209,8 @@ export default function NewSurvey() {
           pricePerT: pricePerT !== "" ? Number(pricePerT) : null,
           availableFrom: availableFrom || null,
           reusable,
+          allowNegotiation: !isQuickPublish,
+          isQuickPublished: Boolean(isQuickPublish),
           ...(resolvedGeo ? { geo: resolvedGeo } : {}),
         });
         const existingRefOrIds = new Set((existingDraft.evidence ?? []).map((e) => e.ref || e.id || e.label));
@@ -219,15 +251,17 @@ export default function NewSurvey() {
         ...(reusable ? { reusable: true } : {}),
         ...(availableFrom ? { availableFrom } : {}),
         ...(pricePerT !== "" ? { pricePerT: Number(pricePerT) } : {}),
+        allowNegotiation: !isQuickPublish,
+        isQuickPublished: Boolean(isQuickPublish),
         ...(resolvedGeo ? { geo: resolvedGeo } : {}),
         listingStatus: publishStatus,
       });
       if (!passport) return;
       if (publishStatus === "draft") {
-        navigate("/app/materials");
+        navigate("/app/materials?tab=drafts_paused");
       } else {
         setCreatedPassport(passport);
-        setStep(6);
+        navigate(`/app/materials/${passport.id}`);
       }
     } finally {
       setIsSavingDraft(false);
@@ -263,24 +297,78 @@ export default function NewSurvey() {
         </header>
         {step < 6 && (
           <nav aria-label="Material passport progress" className="mb-4 rounded-2xl border border-[#e1e5dc] bg-white/90 px-3 py-3 shadow-sm dark:border-white/10 dark:bg-[#17241b] sm:px-6">
-            <ol className="grid grid-cols-5 gap-1 sm:gap-3">
+            <ol className="flex items-center justify-between gap-1 sm:gap-2">
               {["Material Type", "Details", "Location", "Photos", "Review"].map((label, idx) => {
                 const stepNumber = idx + 1;
                 const active = step === stepNumber;
                 const complete = step > stepNumber;
                 return (
-                <li key={label} className="relative flex min-w-0 items-center gap-1.5 sm:gap-2">
-                  {idx < 4 && <span className={cn("absolute start-[2rem] top-3 hidden h-px w-[calc(100%-1.6rem)] sm:block", complete ? "bg-[#4b8b67]" : "bg-[#dfe5dc] dark:bg-white/10")} aria-hidden="true" />}
-                  <span className={cn("relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold sm:size-7", active ? "border-[#145b35] bg-[#145b35] text-white shadow-[0_0_0_3px_rgba(20,91,53,.12)]" : complete ? "border-[#4b8b67] bg-[#4b8b67] text-white" : "border-[#d5ddd4] bg-[#f5f7f2] text-[#7a887d] dark:border-white/15 dark:bg-white/5 dark:text-gray-400")}>
-                    {complete ? "✓" : stepNumber}
-                  </span>
-                  <span className={cn("truncate text-[9px] font-semibold sm:text-xs", active ? "text-[#1c3424] dark:text-white" : complete ? "text-[#4b805e] dark:text-[#a6c7ad]" : "text-[#879188] dark:text-gray-500")}>
-                    {label}
-                  </span>
-                </li>
-              );})}
+                  <Fragment key={label}>
+                    {idx > 0 && (
+                      <div
+                        className={cn(
+                          "hidden sm:block h-0.5 min-w-3 sm:min-w-6 flex-1 rounded-full transition-colors",
+                          step > idx ? "bg-[#4b8b67]" : "bg-[#dfe5dc] dark:bg-white/10"
+                        )}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <li className="flex shrink-0 items-center">
+                      <button
+                        type="button"
+                        onClick={() => setStep(stepNumber)}
+                        className="flex items-center gap-1.5 sm:gap-2 text-start transition-opacity hover:opacity-90 focus:outline-none"
+                      >
+                        <span
+                          className={cn(
+                            "flex size-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold sm:size-7 sm:text-xs transition-all",
+                            active
+                              ? "border-[#145b35] bg-[#145b35] text-white shadow-[0_0_0_3px_rgba(20,91,53,.15)]"
+                              : complete
+                                ? "border-[#4b8b67] bg-[#4b8b67] text-white"
+                                : "border-[#d5ddd4] bg-[#f5f7f2] text-[#7a887d] dark:border-white/15 dark:bg-white/5 dark:text-gray-400"
+                          )}
+                        >
+                          {complete ? "✓" : stepNumber}
+                        </span>
+                        <span
+                          className={cn(
+                            "whitespace-nowrap text-[10px] font-semibold sm:text-xs transition-colors",
+                            active
+                              ? "font-bold text-[#1c3424] dark:text-white"
+                              : complete
+                                ? "text-[#4b805e] dark:text-[#a6c7ad]"
+                                : "text-[#879188] dark:text-gray-500"
+                          )}
+                        >
+                          {label}
+                        </span>
+                      </button>
+                    </li>
+                  </Fragment>
+                );
+              })}
             </ol>
           </nav>
+        )}
+
+        {/* Global Actionable Validation Notice */}
+        {validationError && (
+          <div role="alert" className="mb-4 flex items-start gap-3 rounded-2xl border border-red-300 bg-red-50/95 p-4 text-xs text-red-950 shadow-sm dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-red-600 text-xs font-bold text-white shadow">!</span>
+            <div className="flex-1">
+              <p className="font-bold text-sm text-red-900 dark:text-red-300">Publishing Requirement Notice</p>
+              <p className="mt-1 leading-relaxed text-red-800 dark:text-red-200 font-medium">{validationError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setValidationError("")}
+              className="text-red-600 hover:text-red-800 dark:text-red-400 text-sm font-bold px-1.5 py-0.5 rounded"
+              title="Dismiss notice"
+            >
+              ✕
+            </button>
+          </div>
         )}
 
         <AnimatePresence mode="wait">
@@ -360,14 +448,23 @@ export default function NewSurvey() {
                   <p className="mt-2 text-xs text-steel-500 dark:text-gray-400">Your custom material becomes a real GreenLoop material — usable in inventory, requests, offers, matching and pricing.</p>
                 </div>
               )}
-              <div className="mt-5 flex justify-end"><button onClick={() => setStep(2)} className="min-h-10 rounded-xl bg-[#164b2d] px-7 py-2.5 font-semibold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#2d7047]">Continue <span aria-hidden="true">→</span></button></div>
+              <div className="mt-5 flex justify-end">
+                <button
+                  type="button"
+                  id="step1-continue-btn"
+                  onClick={() => setStep(2)}
+                  className="min-h-10 rounded-xl bg-[#164b2d] px-7 py-2.5 font-semibold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#2d7047]"
+                >
+                  Continue <span aria-hidden="true">→</span>
+                </button>
+              </div>
             </motion.div>
           )}
           {step === 3 && (
             <motion.div key="choose-location" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="rounded-2xl border border-[#e3e5dc] bg-white p-4 shadow-[0_12px_36px_rgba(31,49,35,.06)] dark:border-white/10 dark:bg-[#17241b] sm:p-6">
               <h2 className="font-archivo text-2xl font-bold tracking-tight text-[#1e3024] dark:text-white">Where is the material?</h2>
               <p className="mt-1 text-sm text-[#68756b] dark:text-gray-400">Choose the project and confirm the material’s location.</p>
-              <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(260px,.9fr)]">
+              <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(330px,1.2fr)]">
                 <div className="rounded-2xl border border-[#e2e7df] bg-[#f8f9f6] p-3.5 dark:border-white/10 dark:bg-white/[0.025] sm:p-4">
                   <AddressLocation
                     label="Project location"
@@ -387,15 +484,21 @@ export default function NewSurvey() {
                     <p className="text-[11px] text-[#55705d] dark:text-[#a0cfae]">
                       ✓ Site location and coordinates automatically sync from the selected project profile.
                     </p>
-                    {dataset.projects.map(p => (
-                      <label key={p.id} className={cn("flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition-all hover:border-[#75a682]", projectId === p.id ? "border-[#6d9a73] bg-[#e9f2e7] dark:bg-[#203a28]" : "border-[#e2e7df] bg-white dark:border-white/10 dark:bg-[#17241b]")}>
-                        <input type="radio" name="project" value={p.id} checked={projectId === p.id} onChange={() => { setProjectId(p.id); setProjectGeo(p.geo); setProjectLocation(p.location); }} className="size-4 accent-[#24643d]" />
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm font-bold text-[#243229] dark:text-white">{p.name}</span>
-                          <span className="block truncate text-[10px] text-[#748078] dark:text-gray-400">{p.location} · {p.status}</span>
-                        </span>
-                      </label>
-                    ))}
+                    {ownedProjects.length > 0 ? (
+                      ownedProjects.map(p => (
+                        <label key={p.id} className={cn("flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition-all hover:border-[#75a682]", projectId === p.id ? "border-[#6d9a73] bg-[#e9f2e7] dark:bg-[#203a28]" : "border-[#e2e7df] bg-white dark:border-white/10 dark:bg-[#17241b]")}>
+                          <input type="radio" name="project" value={p.id} checked={projectId === p.id} onChange={() => { setProjectId(p.id); setProjectGeo(p.geo); setProjectLocation(p.location); }} className="size-4 accent-[#24643d]" />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-bold text-[#243229] dark:text-white">{p.name}</span>
+                            <span className="block truncate text-[10px] text-[#748078] dark:text-gray-400">{p.location} · {p.status}</span>
+                          </span>
+                        </label>
+                      ))
+                    ) : (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-800/40 dark:bg-amber-950/30 dark:text-amber-200">
+                        No projects registered for your organization yet. Create a project below to register materials.
+                      </div>
+                    )}
                     {showProjectForm ? (
                       <div className="grid gap-3 rounded-xl border border-[#dce7da] bg-white p-3 dark:border-white/10 dark:bg-[#17241b]">
                         <label className="text-xs font-medium text-[#536559] dark:text-gray-300">{t("projectLocationForm.name")}<input value={projectName} maxLength={250} disabled={creatingProject} onChange={(event) => setProjectName(event.target.value)} placeholder={t("projectLocationForm.name")} className="mt-1 h-10 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-sm dark:border-steel-700 dark:bg-black dark:text-white" /></label>
@@ -404,7 +507,7 @@ export default function NewSurvey() {
                         {projectError && <p role="alert" className="text-sm text-error-600 dark:text-error-300">{projectError}</p>}
                         <div className="flex gap-2">
                           <button type="button" onClick={handleCreateProject} disabled={creatingProject || !projectName.trim() || !projectLocation.trim()} className="min-h-9 rounded-lg bg-[#24643d] px-4 text-xs font-semibold text-white transition hover:bg-[#174b2d] disabled:opacity-50">{t(creatingProject ? "projectLocationForm.creating" : "projectLocationForm.create")}</button>
-                          {dataset.projects.length > 0 && <button type="button" disabled={creatingProject} onClick={() => setShowProjectForm(false)} className="min-h-9 rounded-lg px-3 text-xs font-semibold text-[#536559] dark:text-gray-300">Cancel</button>}
+                          {ownedProjects.length > 0 && <button type="button" disabled={creatingProject} onClick={() => setShowProjectForm(false)} className="min-h-9 rounded-lg px-3 text-xs font-semibold text-[#536559] dark:text-gray-300">Cancel</button>}
                         </div>
                       </div>
                     ) : (
@@ -415,23 +518,18 @@ export default function NewSurvey() {
                     )}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-[#e2e7df] bg-[#f8f9f6] p-3 dark:border-white/10 dark:bg-white/[0.025]">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-xs font-semibold text-[#536559] dark:text-gray-300">Location preview</h3>
-                    {projectGeo && (
-                      <button type="button" onClick={() => setProjectGeo(undefined)} className="text-[10px] font-semibold text-[#477e5d] underline underline-offset-2 dark:text-[#a6c7ad]">
-                        Remove pin
-                      </button>
-                    )}
-                  </div>
-                  <div className="overflow-hidden rounded-xl">
-                    <LocationMap geo={projectGeo} size="sm" className="!h-[190px] rounded-xl" />
-                  </div>
-                  <div className="mt-2 rounded-xl border border-[#e2e7df] bg-white px-3 py-2 dark:border-white/10 dark:bg-[#17241b]">
-                    <p className="text-[9px] font-semibold uppercase tracking-wide text-[#879188]">Selected location</p>
-                    <p className="mt-0.5 truncate text-xs font-semibold text-[#35443a] dark:text-gray-200">{projectLocation || "Choose or enter a project location"}</p>
-                    {projectGeo && <p className="mt-1 text-[9px] text-[#748078] dark:text-gray-400">{projectGeo.lat.toFixed(5)}, {projectGeo.lng.toFixed(5)}</p>}
-                  </div>
+                <div className="lg:sticky lg:top-4">
+                  <InteractiveLocationMap
+                    geo={projectGeo}
+                    address={projectLocation}
+                    onLocationChange={(newGeo, newAddress) => {
+                      setProjectGeo(newGeo);
+                      if (newAddress) setProjectLocation(newAddress);
+                    }}
+                    onClearGeo={() => setProjectGeo(undefined)}
+                    height="270px"
+                    autoDetectOnMount={true}
+                  />
                 </div>
               </div>
 
@@ -448,11 +546,12 @@ export default function NewSurvey() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleSave("published")}
+                    onClick={() => void handleSave("published", true)}
                     disabled={!projectId || creatingProject || showProjectForm || isSavingDraft}
                     className="min-h-10 rounded-xl border border-[#24643d] px-5 py-2 text-xs font-bold text-[#164b2d] transition hover:bg-[#f2f7f0] disabled:opacity-50 dark:border-[#8fc69c] dark:text-[#a5d8b1] dark:hover:bg-white/5"
+                    title="Publish immediately with non-negotiable fixed price & quantity"
                   >
-                    ⚡ Quick Publish
+                    ⚡ Quick Publish (Fixed Terms)
                   </button>
                   <button onClick={() => setStep(4)} disabled={!projectId || creatingProject || showProjectForm} className="min-h-10 rounded-xl bg-[#164b2d] px-7 py-2.5 font-semibold text-white shadow-sm transition hover:bg-[#22633e] disabled:opacity-50 dark:bg-[#2d7047]">Continue <span aria-hidden="true">→</span></button>
                 </div>
@@ -462,100 +561,202 @@ export default function NewSurvey() {
 
           {step === 2 && (
             <motion.div key="step2" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="rounded-2xl border border-[#e3e5dc] bg-white p-4 shadow-[0_12px_36px_rgba(31,49,35,.06)] dark:border-white/10 dark:bg-[#17241b] sm:p-6">
-              <h2 className="font-archivo text-2xl font-bold tracking-tight text-[#1e3024] dark:text-white">How much material is there?</h2>
-              <p className="mt-1 text-sm text-[#68756b] dark:text-gray-400">Enter your best estimate in tonnes. Add a range, condition, and grade if you know them.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-archivo text-2xl font-bold tracking-tight text-[#1e3024] dark:text-white">Material Details &amp; Commercial Terms</h2>
+                  <p className="mt-1 text-sm text-[#68756b] dark:text-gray-400">Specify quantity, pricing, condition, and availability for your material.</p>
+                </div>
+              </div>
 
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                <div className="sm:col-span-2 flex items-center gap-3 rounded-2xl border border-[#e0e7dc] bg-[#f5f7f2] p-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+              {/* Explanatory banner distinguishing Quick Publish vs Create Material Passport */}
+              <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                <p className="font-bold text-[11px] uppercase tracking-wider text-emerald-900 dark:text-[#8fe0a4]">Publishing Modes Explained</p>
+                <div className="mt-2.5 grid gap-3 sm:grid-cols-2 text-xs leading-relaxed">
+                  <div className="rounded-xl border border-emerald-200/90 bg-white/90 p-3 shadow-2xs dark:border-emerald-800/60 dark:bg-[#132219]">
+                    <div className="flex items-center gap-1.5 font-bold text-[#164b2d] dark:text-[#8fe0a4]">
+                      <span>⚡ 1. Quick Publish</span>
+                      <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[9px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-200">Fixed Terms</span>
+                    </div>
+                    <p className="mt-1 text-steel-700 dark:text-steel-300">
+                      <strong>All fields mandatory:</strong> Price/tonne, Available Date, Quantity, and Project Location. Once published, receivers <strong>have NO option to negotiate</strong>. Orders are placed directly at your stated price and quantity.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-steel-200 bg-white/90 p-3 shadow-2xs dark:border-steel-700 dark:bg-[#132219]">
+                    <div className="flex items-center gap-1.5 font-bold text-ink-900 dark:text-white">
+                      <span>📋 2. Create Material Passport</span>
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.2 text-[9px] font-bold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">Open to Negotiation</span>
+                    </div>
+                    <p className="mt-1 text-steel-700 dark:text-steel-300">
+                      Pricing and dates remain <strong>optional</strong>. Continue all 5 steps to add site photos &amp; survey proof. Receivers <strong>can propose counter-terms</strong> and negotiate price, staged dates, and quantity.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                {/* Selected Material Summary Card */}
+                <div className="sm:col-span-2 flex items-center gap-3 rounded-2xl border border-[#e0e7dc] bg-[#f5f7f2] p-3 dark:border-white/10 dark:bg-white/[0.03]">
                   <img src={materialMediaFor(typeValue).src} alt={materialMediaFor(typeValue).alt} className="size-14 shrink-0 rounded-xl object-cover" />
                   <div className="min-w-0 flex-1">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-[#79877c] dark:text-gray-400">Selected material</p>
-                    <p className="truncate font-archivo text-sm font-bold text-[#243229] dark:text-white">{materialTypeLabel(typeValue) || "Custom material"}</p>
+                    <p className="truncate font-archivo text-base font-bold text-[#243229] dark:text-white">{materialTypeLabel(typeValue) || "Custom material"}</p>
                   </div>
                   <button type="button" onClick={() => setStep(1)} className="min-h-9 rounded-lg border border-[#b8c9b9] bg-white px-4 text-xs font-semibold text-[#315f3d] transition hover:bg-[#edf4e9] dark:border-white/15 dark:bg-[#17241b] dark:text-[#b9d9bf]">Change</button>
                 </div>
-                <div className="rounded-2xl border border-[#e4e8df] bg-[#f8f9f6] p-3 dark:border-white/10 dark:bg-white/[0.025]">
-                  <div>
-                    <label className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#536559] dark:text-gray-300">
-                      <span>Unit</span>
-                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">Required</span>
-                    </label>
-                    <input type="text" value={unit} onChange={e => {
-                        setUnit(e.target.value);
-                        if (e.target.value.toLowerCase() === 'tonnes' || e.target.value.toLowerCase() === 't') setConversionFactor("1");
-                    }} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" placeholder="tonnes, m3, pallets..." />
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-[#e4e8df] bg-[#f8f9f6] p-3 dark:border-white/10 dark:bg-white/[0.025]">
+
+                {/* Amount / Unit fields */}
+                <div className="rounded-2xl border border-[#e4e8df] bg-[#f8f9f6] p-3.5 dark:border-white/10 dark:bg-white/[0.025]">
                   <label className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#536559] dark:text-gray-300">
-                    <span>Conversion factor (t/unit)</span>
-                    <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-600 dark:bg-white/10 dark:text-gray-400">Optional</span>
-                  </label>
-                  <input type="number" step="0.01" value={conversionFactor} onChange={e => setConversionFactor(e.target.value)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" disabled={isTonnes} />
-                </div>
-                <div className="sm:col-span-2 rounded-2xl border border-[#dce7da] bg-[#f3f7f0] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-                  <label className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#536559] dark:text-gray-300">
-                    <span>Estimated quantity ({unit})</span>
+                    <span>Unit of measure</span>
                     <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">Required</span>
                   </label>
-                  <input type="number" value={quantity} onChange={e => handleQuantityChange(e.target.value)} className="h-11 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-base font-semibold outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
-                  {!isTonnes && <p className="mt-1.5 text-xs font-medium text-[#58705f] dark:text-gray-300">Equivalent to {quantityTValue.toFixed(2)} tonnes</p>}
+                  <input
+                    type="text"
+                    value={unit}
+                    onChange={e => {
+                      setUnit(e.target.value);
+                      if (e.target.value.toLowerCase() === 'tonnes' || e.target.value.toLowerCase() === 't') setConversionFactor("1");
+                    }}
+                    className="h-10 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white"
+                    placeholder="tonnes, m3, pallets..."
+                  />
                 </div>
-                <details className="sm:col-span-2 rounded-xl border border-[#e2e7df] bg-white px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
-                  <summary className="cursor-pointer text-sm font-semibold text-[#35443a] dark:text-gray-200">Optional details: estimate range, condition, and grade</summary>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Estimate range · minimum ({unit})</label>
-                  <input type="number" value={rangeMin} onChange={e => setRangeMin(e.target.value)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Estimate range · maximum ({unit})</label>
-                  <input type="number" value={rangeMax} onChange={e => setRangeMax(e.target.value)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Condition</label>
-                  <select value={condition} onChange={e => setCondition(e.target.value as MaterialCondition)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white">
-                    <option value="good">Good</option>
-                    <option value="fair">Fair</option>
-                    <option value="poor">Poor</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Grade</label>
-                  <select value={grade} onChange={e => setGrade(e.target.value as MaterialGrade)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white">
-                    <option value="A">Grade A</option>
-                    <option value="B">Grade B</option>
-                    <option value="C">Grade C</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Available from</label>
-                  <input type="date" value={availableFrom} onChange={(event) => setAvailableFrom(event.target.value)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Price per tonne (₹, optional)</label>
-                  <input type="number" min="0" step="1" value={pricePerT} onChange={(event) => setPricePerT(event.target.value)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
-                </div>
-                <div className="sm:col-span-2 rounded-xl border border-[#d6e5d8] bg-[#f4f9f5] p-3 dark:border-steel-800 dark:bg-white/[0.02]">
-                  <label className="flex items-center gap-3 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={reusable}
-                      onChange={(e) => setReusable(e.target.checked)}
-                      className="size-4 accent-[#164b2d] rounded"
-                    />
-                    <span className="text-xs font-semibold text-[#1e3b26] dark:text-gray-200">
-                      Designate as Reusable Asset
-                      <span className="block text-[11px] font-normal text-[#586b5c] dark:text-gray-400">
-                        Select if the material consists of intact, salvaged components suitable for direct circular reuse without downcycling (e.g. whole bricks, structural timber, steel beams, rebar).
-                      </span>
-                    </span>
+
+                <div className="rounded-2xl border border-[#e4e8df] bg-[#f8f9f6] p-3.5 dark:border-white/10 dark:bg-white/[0.025]">
+                  <label className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[#536559] dark:text-gray-300">
+                    <span>Quantity ({unit || "tonnes"})</span>
+                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">Required</span>
                   </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={quantity}
+                    onChange={e => handleQuantityChange(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-sm font-semibold outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white"
+                    placeholder="e.g. 10"
+                  />
                 </div>
-                <div className="sm:col-span-2">
-                  <label htmlFor="survey-notes" className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Survey notes</label>
-                  <textarea id="survey-notes" value={surveyNotes} onChange={(event) => setSurveyNotes(event.target.value)} rows={3} className="w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 py-2 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
+
+                {/* Commercial Specifications & Availability Card */}
+                <div className="sm:col-span-2 rounded-2xl border border-steel-200 bg-white p-4 dark:border-white/10 dark:bg-[#1a2b21]/40">
+                  <h3 className="font-archivo text-sm font-bold text-[#1e3024] dark:text-white flex items-center gap-2">
+                    <span>Commercial Terms &amp; Availability</span>
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#68756b] dark:text-gray-400">
+                    Set your asking price and delivery timeline. These terms become locked and non-negotiable for Quick Publish.
+                  </p>
+
+                  <div className="mt-3.5 grid gap-3.5 sm:grid-cols-2">
+                    {/* Price per Tonne */}
+                    <div className={cn(
+                      "rounded-xl border p-3 transition-colors",
+                      validationError.includes("Price per tonne")
+                        ? "border-red-400 bg-red-50/50 dark:border-red-800 dark:bg-red-950/30"
+                        : "border-[#e2e7df] bg-[#f8f9f6] dark:border-white/10 dark:bg-white/[0.02]"
+                    )}>
+                      <label className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-[#536559] dark:text-gray-300">
+                        <span>Price per tonne (₹)</span>
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
+                          Mandatory for ⚡ Quick Publish
+                        </span>
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="100"
+                        value={pricePerT}
+                        onChange={(event) => setPricePerT(event.target.value)}
+                        placeholder="e.g. 4500"
+                        className="h-10 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-sm font-semibold outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white"
+                      />
+                      <p className="mt-1.5 text-[11px] text-[#718075] dark:text-gray-400">
+                        Fixed selling price. (Optional only if creating a standard passport open to negotiation).
+                      </p>
+                    </div>
+
+                    {/* Available From Date */}
+                    <div className={cn(
+                      "rounded-xl border p-3 transition-colors",
+                      validationError.includes("Available From date")
+                        ? "border-red-400 bg-red-50/50 dark:border-red-800 dark:bg-red-950/30"
+                        : "border-[#e2e7df] bg-[#f8f9f6] dark:border-white/10 dark:bg-white/[0.02]"
+                    )}>
+                      <label className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-xs font-semibold text-[#536559] dark:text-gray-300">
+                        <span>Available From Date</span>
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
+                          Mandatory for ⚡ Quick Publish
+                        </span>
+                      </label>
+                      <input
+                        type="date"
+                        value={availableFrom}
+                        onChange={(event) => setAvailableFrom(event.target.value)}
+                        className="h-10 w-full rounded-xl border border-[#d7ded5] bg-white px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white"
+                      />
+                      <p className="mt-1.5 text-[11px] text-[#718075] dark:text-gray-400">
+                        Date when material is ready for receiver intake or transport dispatch.
+                      </p>
+                    </div>
+
+                    {/* Condition */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Physical Condition</label>
+                      <select value={condition} onChange={e => setCondition(e.target.value as MaterialCondition)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white">
+                        <option value="good">Good (Clean, sorted, ready for direct reuse or recycling)</option>
+                        <option value="fair">Fair (Minor rubble or mixed fragments present)</option>
+                        <option value="poor">Poor (Heavy commingling, needs pre-sorting)</option>
+                      </select>
+                    </div>
+
+                    {/* Grade */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Quality Grade</label>
+                      <select value={grade} onChange={e => setGrade(e.target.value as MaterialGrade)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white">
+                        <option value="A">Grade A (High purity structural grade)</option>
+                        <option value="B">Grade B (Standard commercial grade)</option>
+                        <option value="C">Grade C (Sub-base or low-specification grade)</option>
+                      </select>
+                    </div>
+
+                    {/* Reusable Asset Toggle */}
+                    <div className="sm:col-span-2 rounded-xl border border-[#d6e5d8] bg-[#f4f9f5] p-3 dark:border-steel-800 dark:bg-white/[0.02]">
+                      <label className="flex items-center gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={reusable}
+                          onChange={(e) => setReusable(e.target.checked)}
+                          className="size-4 accent-[#164b2d] rounded"
+                        />
+                        <span className="text-xs font-semibold text-[#1e3b26] dark:text-gray-200">
+                          Designate as Reusable Asset
+                          <span className="block text-[11px] font-normal text-[#586b5c] dark:text-gray-400">
+                            Select if the material consists of intact, salvaged components suitable for direct circular reuse without downcycling (e.g. whole bricks, structural timber, steel beams, rebar).
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </div>
                 </div>
+
+                {/* Supplementary Survey Details (Collapsible) */}
+                <details className="sm:col-span-2 rounded-xl border border-[#e2e7df] bg-white px-4 py-3 dark:border-white/10 dark:bg-white/[0.02]">
+                  <summary className="cursor-pointer text-xs font-semibold text-[#35443a] dark:text-gray-200">
+                    Additional details: estimate range and survey notes
+                  </summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Estimate range · minimum ({unit})</label>
+                      <input type="number" value={rangeMin} onChange={e => setRangeMin(e.target.value)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Estimate range · maximum ({unit})</label>
+                      <input type="number" value={rangeMax} onChange={e => setRangeMax(e.target.value)} className="h-10 w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="survey-notes" className="mb-1.5 block text-xs font-semibold text-[#536559] dark:text-gray-300">Survey notes</label>
+                      <textarea id="survey-notes" value={surveyNotes} onChange={(event) => setSurveyNotes(event.target.value)} rows={3} placeholder="Site accessibility, extraction notes, contamination tests..." className="w-full rounded-xl border border-[#d7ded5] bg-[#f8f9f6] px-3 py-2 text-sm outline-none transition focus:border-[#4f8b60] focus:ring-2 focus:ring-[#4f8b60]/15 dark:border-steel-700 dark:bg-black dark:text-white" />
+                    </div>
                   </div>
                 </details>
               </div>
@@ -573,13 +774,14 @@ export default function NewSurvey() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleSave("published")}
+                    onClick={() => void handleSave("published", true)}
                     disabled={isSavingDraft}
-                    className="min-h-10 rounded-xl border border-[#24643d] px-5 py-2 text-xs font-bold text-[#164b2d] transition hover:bg-[#f2f7f0] dark:border-[#8fc69c] dark:text-[#a5d8b1] dark:hover:bg-white/5"
+                    className="min-h-10 rounded-xl border border-[#24643d] bg-white px-5 py-2 text-xs font-bold text-[#164b2d] shadow-sm transition hover:bg-[#f2f7f0] dark:border-[#8fc69c] dark:bg-transparent dark:text-[#a5d8b1] dark:hover:bg-white/5"
+                    title="Publish immediately with non-negotiable fixed price & quantity (mandatory details required)"
                   >
-                    ⚡ Quick Publish
+                    ⚡ Quick Publish (Fixed Terms)
                   </button>
-                  <button onClick={() => setStep(3)} className="min-h-10 rounded-xl bg-[#164b2d] px-7 py-2.5 font-semibold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#2d7047]">Continue <span aria-hidden="true">→</span></button>
+                  <button onClick={() => setStep(3)} className="min-h-10 rounded-xl bg-[#164b2d] px-7 py-2.5 font-semibold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#2d7047]">Continue to Location (Step 3) <span aria-hidden="true">→</span></button>
                 </div>
               </div>
             </motion.div>
@@ -706,7 +908,7 @@ export default function NewSurvey() {
                 <dl className="grid content-start grid-cols-2 gap-2 sm:grid-cols-3">
                   <div className="rounded-xl border border-[#e2e7df] bg-[#f8f9f6] p-3 dark:border-white/10 dark:bg-white/[0.025]">
                     <dt className="text-[10px] font-semibold uppercase tracking-wide text-[#879188]">Project</dt>
-                    <dd className="mt-1 text-sm font-bold text-[#243229] dark:text-white">{dataset.projects.find(p => p.id === projectId)?.name}</dd>
+                    <dd className="mt-1 text-sm font-bold text-[#243229] dark:text-white">{dataset.projects.find(p => p.id === projectId)?.name || "Not assigned"}</dd>
                   </div>
                   <div className="rounded-xl border border-[#e2e7df] bg-[#f8f9f6] p-3 dark:border-white/10 dark:bg-white/[0.025]">
                     <dt className="text-[10px] font-semibold uppercase tracking-wide text-[#879188]">Quantity</dt>
@@ -774,8 +976,13 @@ export default function NewSurvey() {
                   >
                     {isSavingDraft ? "Saving…" : "Save as Draft"}
                   </button>
-                  <button onClick={() => void handleSave("published")} disabled={uploading || isSavingDraft} className="min-h-10 rounded-xl bg-[#164b2d] px-6 py-2.5 font-semibold text-white shadow-sm transition hover:bg-[#22633e] disabled:opacity-50 dark:bg-[#2d7047] sm:px-8">
-                    {existingDraft ? "Update & Publish Passport" : "Create Material Passport"} <span aria-hidden="true">→</span>
+                  <button
+                    onClick={() => void handleSave("published", false)}
+                    disabled={uploading || isSavingDraft}
+                    className="min-h-10 rounded-xl bg-[#164b2d] px-6 py-2.5 font-semibold text-white shadow-sm transition hover:bg-[#22633e] disabled:opacity-50 dark:bg-[#2d7047] sm:px-8"
+                    title="Publish passport with negotiable commercial terms"
+                  >
+                    {existingDraft ? "Update & Publish (Open to Negotiation)" : "Create Material Passport (Open to Negotiation)"} <span aria-hidden="true">→</span>
                   </button>
                 </div>
               </div>
@@ -803,7 +1010,7 @@ export default function NewSurvey() {
               </div>
               </div>
               <div className="relative min-h-[220px] overflow-hidden rounded-2xl border border-white/70 bg-[#dfe8d9] shadow-inner dark:border-white/10">
-                <img src={materialMediaFor(createdPassport.type).src} alt={materialMediaFor(createdPassport.type).alt} className="absolute inset-0 size-full object-cover" />
+                <MaterialCoverImage material={createdPassport} alt={materialTypeLabel(createdPassport.type)} className="absolute inset-0 size-full object-cover" />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#102218]/70 via-transparent to-transparent" aria-hidden="true" />
                 <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
                   <div className="rounded-xl bg-[#f7faf2]/95 px-3 py-2 shadow-sm dark:bg-[#17241b]/90">

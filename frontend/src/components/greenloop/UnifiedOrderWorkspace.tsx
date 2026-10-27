@@ -8,6 +8,7 @@ import { useAuth } from "@/context/AuthContext.helpers";
 import { generateOrderInvoice, type OrderInvoiceData } from "@/lib/orderInvoice";
 import { uploadFile } from "@/lib/api";
 import { materialMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { cn, formatDate, formatINR, formatINRPerT, formatStamp, materialTypeLabel } from "@/utils";
 import type { Booking, BookingPayment, Evidence } from "@shared/domain/types";
 import { calculateLandedCost } from "@shared/domain/landedCost";
@@ -229,11 +230,10 @@ export default function UnifiedOrderWorkspace({
       {/* 1. Cinematic Header Banner & Quick Controls                   */}
       {/* ------------------------------------------------------------- */}
       <div className="relative h-32 w-full overflow-hidden sm:h-36">
-        <img
-          src={media.src}
+        <MaterialCoverImage
+          material={material ?? { id: booking.materialId }}
           alt={media.alt}
           className="size-full object-cover"
-          loading="lazy"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0a1c10]/90 via-[#0a1c10]/60 to-[#0a1c10]/20" />
 

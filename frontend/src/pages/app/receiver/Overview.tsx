@@ -192,7 +192,7 @@ export default function Overview() {
       />
 
       <section
-        className="relative isolate flex min-h-[540px] flex-col overflow-hidden bg-[#102218] text-white sm:min-h-[510px] lg:min-h-[490px]"
+        className="relative isolate flex min-h-[460px] flex-col overflow-hidden bg-[#102218] text-white sm:min-h-[430px] lg:min-h-[410px]"
         aria-labelledby="receiver-home-title"
       >
         <motion.video
@@ -246,24 +246,6 @@ export default function Overview() {
               >
                 Browse Providers
               </Link>
-            </div>
-            <div className="mt-4 grid max-w-4xl grid-cols-2 gap-x-4 gap-y-2 border-t border-white/20 pt-3 sm:grid-cols-4 sm:gap-5">
-              {[
-                { icon: <BoxMoving className="size-5" />, title: "Find Materials", detail: "From trusted providers" },
-                { icon: <TaskIcon className="size-5" />, title: "Manage Requests", detail: "Match your project needs" },
-                { icon: <TruckDelivery className="size-5" />, title: "Track Deliveries", detail: "From dispatch to receipt" },
-                { icon: <CheckCircleIcon className="size-5" />, title: "Verify Recovery", detail: "Record material received" },
-              ].map((item) => (
-                <div key={item.title} className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#77ed8d] bg-[#07371d]/55 text-[#83f397] shadow-[0_0_22px_rgba(90,243,125,.18)]">
-                    {item.icon}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold text-white sm:text-sm">{item.title}</span>
-                    <span className="mt-0.5 block truncate text-[10px] text-white/65 sm:text-xs">{item.detail}</span>
-                  </span>
-                </div>
-              ))}
             </div>
           </div>
 

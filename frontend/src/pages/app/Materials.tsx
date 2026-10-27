@@ -1,11 +1,13 @@
 import PageMeta from "@/components/common/PageMeta";
 import AllocateSurplusModal from "@/components/greenloop/AllocateSurplusModal";
 import MaterialPassportDrawer from "@/components/greenloop/MaterialPassportDrawer";
-import { materialMediaFor } from "@/config/appMedia";
+import { ambientVideo } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import type { MaterialCondition, MaterialPassport, MaterialTypeKey } from "@shared/domain/types";
 import { computeMaterialLedger, type MaterialLedger } from "@shared/domain/capacity";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { isReusableAsset, materialTypeLabel } from "@/utils";
+import { motion, useReducedMotion } from "motion/react";
 import { useMemo, useState, useId, useCallback, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -171,6 +173,7 @@ export default function Materials() {
   const { dataset, requestCapacityAction, setMaterialListingStatusAction, deleteMaterialAction } = useGreenLoopStore();
   const [params, setParams] = useSearchParams();
   const selectedProjectId = params.get("project");
+  const selectedProject = selectedProjectId ? dataset.projects.find((p) => p.id === selectedProjectId) : null;
 
   const [activeTab, setActiveTab] = useState<InventoryTab>("all");
   const [category, setCategory] = useState<MaterialCategory>("all");
@@ -185,12 +188,21 @@ export default function Materials() {
   // Active Passport drawer selection
   const [activePassportId, setActivePassportId] = useState<string | null>(() => params.get("passport") || null);
 
-  const [allocatingMaterial, setAllocatingMaterial] = useState<{ material: MaterialPassport; ledger: MaterialLedger } | null>(null);
+  const [allocatingMaterial, setAllocatingMaterial] = useState<{
+    material: MaterialPassport;
+    initialReceiverId?: string;
+  } | null>(null);
   const [notificationMsg, setNotificationMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   const conditionSelectId = useId();
   const gradeSelectId = useId();
   const sortSelectId = useId();
+
+  const reduceMotion = useReducedMotion();
+  const totalVolumeT = useMemo(
+    () => dataset.materials.reduce((sum, m) => sum + (m.quantityT || 0), 0),
+    [dataset.materials],
+  );
 
   const projectName = useCallback((id: string) => dataset.projects.find((project) => project.id === id)?.name ?? id, [dataset.projects]);
   const projectLocation = useCallback((id: string) => dataset.projects.find((project) => project.id === id)?.location ?? "", [dataset.projects]);
@@ -209,15 +221,46 @@ export default function Materials() {
     }
   }, [params, activePassportId]);
 
+  // Close allocation modal cleanly
+  const handleCloseAllocate = useCallback(() => {
+    setAllocatingMaterial(null);
+  }, []);
+
+  // Process ?allocate and ?receiver query params:
+  // Immediately clean the URL params so closing never reopens the modal
   useEffect(() => {
     const allocateMatId = params.get("allocate");
-    if (allocateMatId && !allocatingMaterial) {
+    const receiverParam = params.get("receiver");
+
+    if (allocateMatId) {
+      // Immediately remove query params from URL so closing the modal never causes a reopen loop
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete("allocate");
+          next.delete("receiver");
+          return next;
+        },
+        { replace: true }
+      );
+
       const mat = dataset.materials.find((m) => m.id === allocateMatId);
       if (mat) {
-        setAllocatingMaterial({ material: mat, ledger: computeLedger(mat) });
+        const ledger = computeLedger(mat);
+        if (ledger.availableT > 0) {
+          setAllocatingMaterial({
+            material: mat,
+            initialReceiverId: receiverParam ?? undefined,
+          });
+        } else {
+          setNotificationMsg({
+            text: `Cannot allocate ${mat.name || mat.type}: all ${ledger.totalT.toFixed(1)} t is already committed or reserved.`,
+            type: "error",
+          });
+        }
       }
     }
-  }, [params, dataset.materials, computeLedger, allocatingMaterial]);
+  }, [params, dataset.materials, computeLedger, setParams]);
 
   // Active passport entity
   const activePassport = useMemo(() => {
@@ -267,6 +310,10 @@ export default function Materials() {
     reusableOnly ||
     selectedProjectId
   );
+
+  const draftsPausedCount = useMemo(() => {
+    return dataset.materials.filter((m) => m.listingStatus === "draft" || m.listingStatus === "paused").length;
+  }, [dataset.materials]);
 
   const visibleMaterials = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -475,36 +522,101 @@ export default function Materials() {
         </div>
       )}
 
-      {/* Main Content Area (shrinks with smooth margin when drawer is open on desktop) */}
-      <div
-        className={`px-4 py-6 sm:px-6 lg:px-8 transition-all duration-300 ${
+      {/* Cinematic Construction-Site Header Section matching Reference Image 2 */}
+      <section
+        className={`relative isolate min-h-[360px] sm:min-h-[375px] lg:min-h-[390px] overflow-hidden bg-[#102218] text-white transition-all duration-300 ${
           activePassport ? "lg:pe-[520px] xl:pe-[540px]" : ""
         }`}
+        aria-labelledby="material-inventory-title"
       >
-        {/* Header Section matching reference */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="font-archivo text-2xl font-bold tracking-tight text-ink-900 dark:text-white sm:text-3xl">
-              Material Inventory
+        {/* Background video / poster with balanced cinematic framing */}
+        <motion.video
+          className="absolute inset-0 -z-20 size-full object-cover object-[center_35%]"
+          src={ambientVideo.inventory.src}
+          poster={ambientVideo.inventory.poster}
+          autoPlay={!reduceMotion}
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+        />
+        {/* Dark overlays for high readability and green aesthetic */}
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#07160c]/92 via-[#0b1d12]/78 to-[#111e13]/40" aria-hidden="true" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#08180e]/95 via-transparent to-[#07140b]/30" aria-hidden="true" />
+
+        <div className="relative z-10 mx-auto flex w-full max-w-[1600px] flex-col justify-between px-5 pb-5 pt-20 sm:px-8 sm:pb-6 sm:pt-22 lg:px-10 lg:pb-7 lg:pt-24">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-[#12251b]/45 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#d2dfd2] backdrop-blur-sm">
+              <span className="size-1.5 rounded-full bg-[#75e98b]" />
+              GreenLoop Operations
+            </span>
+            <h1
+              id="material-inventory-title"
+              className="mt-3 font-archivo text-3xl font-bold leading-[1.06] tracking-[-0.03em] text-white drop-shadow-[0_4px_20px_rgba(0,0,0,.45)] sm:text-4xl lg:text-[46px]"
+            >
+              {selectedProject?.name ? (
+                selectedProject.name
+              ) : (
+                <>
+                  Materials today.<br />
+                  A cleaner tomorrow.
+                </>
+              )}
             </h1>
-            <p className="mt-1 text-sm text-steel-500 dark:text-steel-400">
-              Materials available from your projects and recovery sites.
-            </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          {/* Stats Capsule Bar & Add New Material Button matching Reference Image 2 */}
+          <div className="mt-6 grid shrink-0 overflow-hidden rounded-2xl border border-white/20 bg-[#14251c]/60 shadow-xl backdrop-blur-md sm:mt-7 sm:grid-cols-[1fr_1fr_auto] sm:rounded-full max-w-4xl">
+            <div className="flex min-h-[58px] items-center gap-3 border-b border-white/15 px-5 py-2.5 text-white sm:border-b-0 sm:border-r sm:px-6">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#d1e1d2]">
+                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                  <polyline points="10 9 9 9 8 9" />
+                </svg>
+              </span>
+              <div>
+                <p className="font-archivo text-xl font-bold leading-5 text-white">{dataset.materials.length}</p>
+                <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/70">Active Passports</p>
+              </div>
+            </div>
+
+            <div className="flex min-h-[58px] items-center gap-3 border-b border-white/15 px-5 py-2.5 text-white sm:border-b-0 sm:border-r sm:px-6">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[#d1e1d2]">
+                <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" />
+                  <path d="M12 18V6" />
+                </svg>
+              </span>
+              <div>
+                <p className="font-archivo text-xl font-bold leading-5 text-white">{totalVolumeT.toFixed(1)} t</p>
+                <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/70">Total Volume</p>
+              </div>
+            </div>
+
             <Link
               to={selectedProjectId ? `/app/materials/new?project=${encodeURIComponent(selectedProjectId)}` : "/app/materials/new"}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#164b2d] px-4 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-[#22633e] dark:bg-[#1a5c37] dark:hover:bg-[#237748] transition"
+              className="inline-flex min-h-[58px] items-center justify-center gap-2 bg-[#d7e6d5] px-6 text-sm font-bold text-[#14321d] transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:rounded-r-full sm:px-7 dark:bg-[#c6dec3] dark:hover:bg-white"
             >
-              <span className="text-sm font-bold leading-none">+</span>
-              <span>Add Material</span>
+              <span aria-hidden="true" className="text-base font-bold leading-none">+</span>
+              <span>Add New Material</span>
             </Link>
           </div>
         </div>
+      </section>
 
+      {/* Main Content Area (shrinks with smooth margin when drawer is open on desktop) */}
+      <div
+        className={`px-4 py-5 sm:px-6 lg:px-8 transition-all duration-300 ${
+          activePassport ? "lg:pe-[520px] xl:pe-[540px]" : ""
+        }`}
+      >
         {/* Filter and Count Bar matching reference */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-steel-200/80 pb-4 dark:border-steel-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-steel-200/80 pb-4 dark:border-steel-800">
           <div className="flex items-center gap-3">
             {/* Filter Toggle Button */}
             <button
@@ -562,6 +674,17 @@ export default function Materials() {
                 }`}
               >
                 Committed
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("drafts_paused")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  activeTab === "drafts_paused"
+                    ? "bg-[#164b2d] text-white dark:bg-[#1a5c37]"
+                    : "text-steel-600 hover:bg-steel-200/60 dark:text-steel-400 dark:hover:bg-steel-800"
+                }`}
+              >
+                Drafts &amp; Paused {draftsPausedCount > 0 ? `(${draftsPausedCount})` : ""}
               </button>
             </div>
           </div>
@@ -731,10 +854,9 @@ export default function Materials() {
                     <div>
                       {/* Material Image */}
                       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-steel-100 dark:bg-steel-800">
-                        <img
-                          src={materialMediaFor(material.type).src}
+                        <MaterialCoverImage
+                          material={material}
                           alt={material.name || materialTypeLabel(material.type)}
-                          loading="lazy"
                           className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
                         />
                       </div>
@@ -748,7 +870,7 @@ export default function Materials() {
                           material={material}
                           ledger={ledger}
                           onOpenPassport={() => handleOpenPassport(material.id)}
-                          onAllocate={() => setAllocatingMaterial({ material, ledger })}
+                          onAllocate={() => setAllocatingMaterial({ material, initialReceiverId: undefined })}
                           onStatusChange={(status) => handleListingStatusChange(material.id, status)}
                           onDelete={() => handleDeleteMaterial(material.id)}
                         />
@@ -842,18 +964,28 @@ export default function Materials() {
         project={activePassportProject}
         isOpen={Boolean(activePassport)}
         onClose={handleClosePassport}
-        onAllocate={(mat) => setAllocatingMaterial({ material: mat, ledger: computeLedger(mat) })}
+        onAllocate={(mat) => {
+          const ledger = computeLedger(mat);
+          if (ledger.availableT > 0) {
+            setAllocatingMaterial({ material: mat, initialReceiverId: undefined });
+          } else {
+            setNotificationMsg({
+              text: `Cannot allocate ${mat.name || mat.type}: all ${ledger.totalT.toFixed(1)} t is already committed or reserved.`,
+              type: "error",
+            });
+          }
+        }}
       />
 
       {/* Partial Surplus Allocation Modal */}
       {allocatingMaterial && (
         <AllocateSurplusModal
           isOpen={Boolean(allocatingMaterial)}
-          onClose={() => setAllocatingMaterial(null)}
+          onClose={handleCloseAllocate}
           material={allocatingMaterial.material}
-          ledger={allocatingMaterial.ledger}
+          ledger={computeLedger(allocatingMaterial.material)}
           receivers={dataset.receivers}
-          initialReceiverId={params.get("receiver") ?? undefined}
+          initialReceiverId={allocatingMaterial.initialReceiverId}
           onAllocate={handleAllocateSurplus}
         />
       )}

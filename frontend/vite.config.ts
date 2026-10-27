@@ -48,7 +48,8 @@ export default defineConfig(({ mode }) => {
   const frontendPort = Number(process.env.VITE_PORT ?? 5173);
   return {
   envDir: projectRoot,
-  server: { port: frontendPort, strictPort: true, proxy: { "/api": `http://127.0.0.1:${apiPort}` } },
+  server: { port: frontendPort, strictPort: true, proxy: { "/api": `http://127.0.0.1:${apiPort}` }, fs: { allow: [projectRoot] } },
+
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

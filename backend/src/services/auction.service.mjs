@@ -76,15 +76,22 @@ export function createAuctionService({auctionModel,datasetModel,datasetService,u
     const bids=includeBids?allBids:[];
     const receiverLabels=new Map();
     for(const item of [...allBids].sort((a,b)=>a.placedAt.localeCompare(b.placedAt)||a.id.localeCompare(b.id)))if(!receiverLabels.has(item.receiverUserId))receiverLabels.set(item.receiverUserId,`Receiver ${receiverLabels.size+1}`);
+    const participationFeeMinor = auction.participationFeeMinor !== undefined && auction.participationFeeMinor !== null
+      ? auction.participationFeeMinor
+      : (monetizationService?.participationFee ? monetizationService.participationFee(auction.id) : 0);
     return { id:auction.id,materialId:auction.materialId,quantityT:auction.quantityT,startsAt:auction.startsAt,endsAt:auction.endsAt,minimumIncrementMinor:auction.minimumIncrementMinor,reservePriceMinor:auction.reservePriceMinor,status:auction.status,createdAt:auction.createdAt,updatedAt:auction.updatedAt,closedAt:auction.closedAt,
       minimumIncrement:auction.minimumIncrementMinor/100, reservePrice:auction.providerUserId===user.id&&auction.reservePriceMinor!=null?auction.reservePriceMinor/100:undefined,
       highestBidMinor:allBids[0]?.amountMinor, nextBidMinor:allBids.length?allBids[0].amountMinor+auction.minimumIncrementMinor:auction.minimumIncrementMinor,
       reserveEnabled:auction.reservePriceMinor!=null,reserveMet:auction.reservePriceMinor==null?undefined:Boolean(allBids[0]&&allBids[0].amountMinor>=auction.reservePriceMinor),
       provider:{name:provider?.organization||provider?.name||'Provider',location:provider?.location||project?.location||''},
-      material:material?{id:material.id,type:material.type,condition:material.condition,grade:material.grade,quantityT:material.quantityT,projectName:project?.name,location:project?.location,images:material.evidence?.filter(item=>item.kind==='site-photo').map(item=>item.ref).filter(Boolean).slice(0,3)}:undefined,
-      winner:auction.winnerUserId?{isCurrentUser:auction.winnerUserId===user.id}:undefined, hostingPaymentStatus:auction.hostingPaymentStatus,
+      winner:auction.winnerUserId?{isCurrentUser:auction.winnerUserId===user.id}:undefined,
+      hostingPaymentStatus: (auction.hostingPaymentStatus === 'paid' ? 'paid' : (monetizationService?.hostingAttempt(auction.id, auction.providerUserId)?.status === 'failed' ? 'failed' : auction.hostingPaymentStatus)),
+      isPublished: auction.isPublished !== false,
+      participationFeeMinor,
+      participationFee: participationFeeMinor > 0 ? participationFeeMinor / 100 : 0,
       ...(auction.providerUserId===user.id?{hostingFeeStatus:monetizationService?.hostingAttempt(auction.id,user.id)?.status}:{}),
-      participationStatus:monetizationService?.hasParticipation(auction.id,user.id)?'paid':'unpaid',
+      participationStatus: user?.id && monetizationService?.participantStatus ? (monetizationService.participantStatus(auction.id, user.id) || 'not_registered') : 'not_registered',
+      isParticipant: Boolean(user?.id && monetizationService?.hasParticipation && monetizationService.hasParticipation(auction.id, user.id)),
       negotiationOfferId:auction.providerUserId===user.id||auction.winnerUserId===user.id?auction.negotiationOfferId:undefined,
       myHighestBidMinor:bids.filter(item=>item.receiverUserId===user.id).reduce((highest,item)=>Math.max(highest,item.amountMinor),0)||undefined,
       ...(includeBids?{bids:bids.map(item=>({id:item.id,amountMinor:item.amountMinor,placedAt:item.placedAt,bidder:receiverLabels.get(item.receiverUserId),isMine:item.receiverUserId===user.id}))}:{}),
@@ -95,28 +102,80 @@ export function createAuctionService({auctionModel,datasetModel,datasetService,u
   const requireWorkspace=(user,name)=>requireThat(user.workspaces?.includes(name)&&user.activeWorkspace===name,`Switch to your ${name} workspace to continue.`,403);
   const findOpenAuction=id=>{let auction=auctionModel.byId(id);requireThat(auction,'Auction not found.',404);auction=expireAndClose(auction,new Date().toISOString());return auction;};
   return {
-    list(user){return datasetModel.transaction(()=>{requireAccount(user);requireThat(['provider','receiver'].includes(user.activeWorkspace),'A Provider or Receiver workspace is required.',403);const now=new Date().toISOString();const auctions=auctionModel.all().map(item=>expireAndClose(item,now)).filter(item=>user.activeWorkspace==='provider'?item.providerUserId===user.id:item.status!=='cancelled'&&item.hostingPaymentStatus==='paid').map(item=>serialize(item,user,false));return {auctions};});},
-    detail(user,id){return datasetModel.transaction(()=>{requireAccount(user);requireThat(['provider','receiver'].includes(user.activeWorkspace),'A Provider or Receiver workspace is required.',403);const auction=findOpenAuction(id);requireThat(user.activeWorkspace==='provider'?auction.providerUserId===user.id:auction.hostingPaymentStatus==='paid','Auction not found.',404);return {auction:serialize(auction,user)};});},
+    list(user){return datasetModel.transaction(()=>{requireAccount(user);requireThat(['provider','receiver'].includes(user.activeWorkspace),'A Provider or Receiver workspace is required.',403);const now=new Date().toISOString();const auctions=auctionModel.all().map(item=>expireAndClose(item,now)).filter(item=>user.activeWorkspace==='provider'?item.providerUserId===user.id:(item.status!=='cancelled'&&item.hostingPaymentStatus==='paid'&&item.isPublished!==false)).map(item=>serialize(item,user,false));return {auctions};});},
+    detail(user,id){return datasetModel.transaction(()=>{requireAccount(user);requireThat(['provider','receiver'].includes(user.activeWorkspace),'A Provider or Receiver workspace is required.',403);const auction=findOpenAuction(id);requireThat(user.activeWorkspace==='provider'?auction.providerUserId===user.id:(auction.hostingPaymentStatus==='paid'&&auction.isPublished!==false),'Auction not found.',404);return {auction:serialize(auction,user)};});},
     create(user,input){return datasetModel.transaction(()=>{
       requireAccount(user);requireWorkspace(user,'provider');
       const materialId=text(input.materialId,'material ID',250);requireThat(datasetModel.ownerId(materialId)===user.id,'You do not own this material.',403);
       const dataset=datasetModel.load();const material=dataset.materials.find(item=>item.id===materialId&&!item.archivedAt);requireThat(material,'Material not found.',404);
+      const activeExisting=auctionModel.all().find(item=>item.materialId===materialId&&['scheduled','open','closed','awarded','award_expired'].includes(item.status)&&item.hostingPaymentStatus!=='refunded');
+      requireThat(!activeExisting,'An active auction already exists for this material.',409);
       const quantityT=Number(input.quantityT),minimumIncrementMinor=minor(input.minimumIncrement),reservePriceMinor=input.reservePrice==null||input.reservePrice===''?null:minor(input.reservePrice);
+      const participationFeeMinor=input.participationFee==null||input.participationFee===''?null:minor(input.participationFee);
       requireThat(Number.isFinite(quantityT)&&quantityT>0,'Enter a valid auction quantity.');requireThat(Number.isSafeInteger(minimumIncrementMinor)&&minimumIncrementMinor>0,'Minimum bid increment must be greater than zero.');requireThat(reservePriceMinor==null||(Number.isSafeInteger(reservePriceMinor)&&reservePriceMinor>0),'Reserve price must be greater than zero.');
-      const startsAt=iso(input.startsAt),endsAt=iso(input.endsAt),at=new Date().toISOString();requireThat(startsAt>=at&&endsAt>startsAt,'Choose a future start time and a later end time.');
+      const rawStartsAt = iso(input.startsAt), endsAt = iso(input.endsAt), at = new Date().toISOString();
+      requireThat(endsAt > at, 'Choose an auction end time in the future.');
+      requireThat(endsAt > rawStartsAt, 'End time must be later than the start time.');
+      const startsAt = rawStartsAt < at ? at : rawStartsAt;
       const committed=dataset.bookings.filter(item=>item.materialId===materialId&&item.status!=='cancelled').reduce((sum,item)=>sum+item.tonnesT,0);
-      const auctionReserved=auctionModel.all().filter(item=>item.materialId===materialId&&['scheduled','open','closed','awarded','award_expired'].includes(item.status)).reduce((sum,item)=>sum+item.quantityT,0);
-      requireThat(quantityT<=material.quantityT-committed-auctionReserved,'Auction quantity exceeds uncommitted available material.',409);
-      const auction=auctionModel.create({materialId,providerUserId:user.id,quantityT,startsAt,endsAt,minimumIncrementMinor,reservePriceMinor,status:startsAt<=at?'open':'scheduled',createdAt:at});
+      const otherAuctionReserved=auctionModel.reservedForMaterial(materialId);
+      const availableT=Math.max(0,Math.round((material.quantityT-committed-otherAuctionReserved)*100)/100);
+      requireThat(quantityT<=availableT+0.001,`Auction quantity (${quantityT} t) exceeds uncommitted available material (${availableT} t).`,409);
+      const autoPublish=input.autoPublish!==undefined?Boolean(input.autoPublish):true;
+      const isPublished=0;
+      const status=startsAt<=at?'open':'scheduled';
+      const auction=auctionModel.create({materialId,providerUserId:user.id,quantityT,startsAt,endsAt,minimumIncrementMinor,reservePriceMinor,status,createdAt:at,isPublished,participationFeeMinor,autoPublish});
       auctionModel.setHostingPaymentStatus(auction.id,'pending',at);
       const paymentAttempt=monetizationService.beginHosting(user,auctionModel.byId(auction.id));
       return {auction:serialize(auctionModel.byId(auction.id),user,false),paymentAttempt};
     });},
-    edit(user,id,input){return datasetModel.transaction(()=>{requireAccount(user);requireWorkspace(user,'provider');let auction=findOpenAuction(id);requireThat(auction.providerUserId===user.id,'Auction not found.',404);const hasBids=auctionModel.bidsFor(id).length>0;requireThat(!hasBids,'Auction terms are locked after the first bid.',409);const dataset=datasetModel.load();const material=dataset.materials.find(item=>item.id===auction.materialId);requireThat(material,'Auction material is unavailable.',409);const committed=dataset.bookings.filter(item=>item.materialId===auction.materialId&&item.status!=='cancelled').reduce((sum,item)=>sum+item.tonnesT,0);const quantityT=Number(input.quantityT),increment=minor(input.minimumIncrement),reserve=input.reservePrice==null||input.reservePrice===''?null:minor(input.reservePrice);const startsAt=iso(input.startsAt),endsAt=iso(input.endsAt),at=new Date().toISOString();requireThat(Number.isFinite(quantityT)&&quantityT>0&&quantityT<=material.quantityT-committed-auctionModel.reservedForMaterial(auction.materialId,auction.id),'Invalid or unavailable auction quantity.');requireThat(Number.isSafeInteger(increment)&&increment>0&& (reserve==null||Number.isSafeInteger(reserve)&&reserve>0),'Invalid bid increment or reserve.');requireThat(endsAt>at&&endsAt>startsAt,'Invalid auction dates.');const updated=auctionModel.updateTerms(id,{quantityT,startsAt,endsAt,minimumIncrementMinor:increment,reservePriceMinor:reserve,status:startsAt<=at?'open':'scheduled',updatedAt:at});requireThat(updated,'Auction can no longer be edited.',409);return {auction:serialize(updated,user,false)};});},
+    edit(user,id,input){return datasetModel.transaction(()=>{
+      requireAccount(user);requireWorkspace(user,'provider');let auction=findOpenAuction(id);requireThat(auction.providerUserId===user.id,'Auction not found.',404);const hasBids=auctionModel.bidsFor(id).length>0;requireThat(!hasBids,'Auction terms are locked after the first bid.',409);const dataset=datasetModel.load();const material=dataset.materials.find(item=>item.id===auction.materialId);requireThat(material,'Auction material is unavailable.',409);
+      const committed=dataset.bookings.filter(item=>item.materialId===auction.materialId&&item.status!=='cancelled').reduce((sum,item)=>sum+item.tonnesT,0);
+      const otherAuctionReserved=auctionModel.reservedForMaterial(auction.materialId,auction.id);
+      const availableT=Math.max(0,Math.round((material.quantityT-committed-otherAuctionReserved)*100)/100);
+      const quantityT=Number(input.quantityT),increment=minor(input.minimumIncrement),reserve=input.reservePrice==null||input.reservePrice===''?null:minor(input.reservePrice);
+      const startsAt=iso(input.startsAt),endsAt=iso(input.endsAt),at=new Date().toISOString();
+      requireThat(Number.isFinite(quantityT)&&quantityT>0&&quantityT<=availableT+0.001,`Auction quantity (${quantityT} t) exceeds uncommitted available material (${availableT} t).`);
+      requireThat(Number.isSafeInteger(increment)&&increment>0&&(reserve==null||Number.isSafeInteger(reserve)&&reserve>0),'Invalid bid increment or reserve.');requireThat(endsAt>at&&endsAt>startsAt,'Invalid auction dates.');
+      const updated=auctionModel.updateTerms(id,{quantityT,startsAt,endsAt,minimumIncrementMinor:increment,reservePriceMinor:reserve,status:startsAt<=at?'open':'scheduled',updatedAt:at});
+      requireThat(updated,'Auction can no longer be edited.',409);
+      return {auction:serialize(updated,user,false)};
+    });},
     cancel(user,id){return datasetModel.transaction(()=>{requireAccount(user);requireWorkspace(user,'provider');const auction=findOpenAuction(id);requireThat(auction.providerUserId===user.id,'Auction not found.',404);requireThat(auctionModel.cancel(id,new Date().toISOString()),'An auction with bids cannot be cancelled.',409);const refund=monetizationService.afterAuctionCancel(id,user.id,auction.startsAt>new Date().toISOString());return {ok:true,refund};});},
     join(user,id){return monetizationService.joinAuction(user,id);},
     hostingPayment(user,id){return datasetModel.transaction(()=>{requireAccount(user);requireWorkspace(user,'provider');const auction=findOpenAuction(id);requireThat(auction.providerUserId===user.id,'Auction not found.',404);requireThat(['scheduled','open'].includes(auction.status)&&!auctionModel.bidsFor(id).length&&auction.hostingPaymentStatus!=='paid','Hosting payment cannot be restarted.',409);return {attempt:monetizationService.beginHosting(user,auction)};});},
-    bid(user,id,amount){return datasetModel.transaction(()=>{requireAccount(user);requireWorkspace(user,'receiver');const auction=findOpenAuction(id);requireThat(auction.hostingPaymentStatus==='paid','Auction hosting fee has not been verified.',409);requireThat(eligible(auction,user.id),'Only an active Receiver who is not the material Provider can bid.',403);requireThat(monetizationService.hasParticipation(id,user.id),'Pay the one-time participation fee before bidding.',402);const at=new Date().toISOString();requireThat(auction.status==='open'&&auction.startsAt<=at&&at<=auction.endsAt,'This auction is not open for bidding.',409);const amountMinor=minor(amount);const highest=auctionModel.highestBid(id);const minimum=highest?highest.amountMinor+auction.minimumIncrementMinor:auction.minimumIncrementMinor;requireThat(Number.isSafeInteger(amountMinor)&&amountMinor>=minimum,'Bid must be at least the current minimum next bid.',409);const bid=auctionModel.addBid({auctionId:id,receiverUserId:user.id,amountMinor,placedAt:at});return {bid:{...bid,amount:bid.amountMinor/100},minimumNextBidMinor:bid.amountMinor+auction.minimumIncrementMinor};});},
+    publish(user,id){return datasetModel.transaction(()=>{
+      requireAccount(user);requireWorkspace(user,'provider');
+      let auction=findOpenAuction(id);
+      requireThat(auction.providerUserId===user.id,'Auction not found.',404);
+      requireThat(auction.hostingPaymentStatus==='paid','Auction hosting fee must be verified before hosting the auction.',402);
+      requireThat(['scheduled','open'].includes(auction.status),'Auction can no longer be published.',409);
+      const dataset=datasetModel.load();const material=dataset.materials.find(item=>item.id===auction.materialId&&!item.archivedAt);requireThat(material,'Auction material is unavailable.',409);
+      const committed=dataset.bookings.filter(item=>item.materialId===auction.materialId&&item.status!=='cancelled').reduce((sum,item)=>sum+item.tonnesT,0);
+      const otherAuctionReserved=auctionModel.reservedForMaterial(auction.materialId,auction.id);
+      const availableT=Math.max(0,Math.round((material.quantityT-committed-otherAuctionReserved)*100)/100);
+      requireThat(auction.quantityT<=availableT+0.001,`Auction quantity (${auction.quantityT} t) exceeds uncommitted available material (${availableT} t).`,409);
+      const at=new Date().toISOString();
+      const status=auction.startsAt<=at?'open':'scheduled';
+      const updated=auctionModel.publish(id,status,at);
+      return {ok:true,auction:serialize(updated,user,false)};
+    });},
+    bid(user,id,amount){return datasetModel.transaction(()=>{
+      requireAccount(user);requireWorkspace(user,'receiver');
+      const auction=findOpenAuction(id);
+      requireThat(auction.hostingPaymentStatus==='paid'&&auction.isPublished!==false,'Auction hosting fee has not been verified or auction is not published.',409);
+      requireThat(eligible(auction,user.id),'Only an active Receiver who is not the material Provider can bid.',403);
+      requireThat(monetizationService.hasParticipation(id,user.id),'Confirm auction participation before bidding.',402);
+      const at=new Date().toISOString();
+      requireThat(auction.status==='open'&&auction.startsAt<=at&&at<=auction.endsAt,'This auction is not open for bidding.',409);
+      const amountMinor=minor(amount);
+      const highest=auctionModel.highestBid(id);
+      const minimum=highest?highest.amountMinor+auction.minimumIncrementMinor:auction.minimumIncrementMinor;
+      requireThat(Number.isSafeInteger(amountMinor)&&amountMinor>=minimum,'Bid must be at least the current minimum next bid.',409);
+      const bid=auctionModel.addBid({auctionId:id,receiverUserId:user.id,amountMinor,placedAt:at});
+      return {bid:{...bid,amount:bid.amountMinor/100},minimumNextBidMinor:bid.amountMinor+auction.minimumIncrementMinor};
+    });},
     negotiation(user,id){const result=datasetModel.transaction(()=>{requireAccount(user);const auction=findOpenAuction(id);const award=auctionModel.currentAward(id);if(!(auction.status==='awarded'&&award&&[auction.providerUserId,award.receiverUserId].includes(user.id)&&award.expiresAt>=new Date().toISOString()))return undefined;return {offerId:award.negotiationOfferId,expiresAt:award.expiresAt};});requireThat(result,'Only the current auction winner and Provider can access this negotiation.',403);return result;},
     ensureOfferActive(offerId){const active=datasetModel.transaction(()=>{const auction=auctionModel.all().find(item=>item.negotiationOfferId===offerId);if(!auction||auction.status==='completed')return true;const current=expireAndClose(auction,new Date().toISOString());return current.status==='awarded'&&current.negotiationOfferId===offerId;});requireThat(active,'The 24-hour auction negotiation period has ended.',409);},
     assertOfferDeadline(offerId){const auction=auctionModel.all().find(item=>item.negotiationOfferId===offerId);if(!auction)return;const award=auctionModel.currentAward(auction.id);requireThat(auction.status==='awarded'&&award&&award.expiresAt>=new Date().toISOString(),'The 24-hour auction negotiation period has ended.',409);},

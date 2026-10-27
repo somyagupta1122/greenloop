@@ -3,6 +3,7 @@ import { LocationMap } from "@/components/greenloop/LocationMap";
 import StatusBadge from "@/components/greenloop/StatusBadge";
 import Button from "@/components/ui/button/Button";
 import { ambientMedia, materialMediaFor } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import type { Booking } from "@shared/domain/types";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { cn, formatDate, formatINR, formatINRPerT, formatStamp } from "@/utils";
@@ -120,7 +121,11 @@ function LoadCard({ booking }: { booking: Booking }) {
     <article className="overflow-hidden border border-[#e5e2da] bg-white shadow-[0_2px_12px_rgba(26,42,31,0.04)] dark:border-steel-800 dark:bg-[#17251d] rounded-surface">
       <div className="grid sm:grid-cols-[112px_minmax(0,1fr)_132px]">
         <div className="relative min-h-[104px] overflow-hidden bg-[#ecebe5] dark:bg-[#24372b]">
-          <img src={materialImage.src} alt={materialImage.alt} loading="lazy" className="absolute inset-0 size-full object-cover" />
+          <MaterialCoverImage
+            material={material ?? { id: booking.materialId }}
+            alt={materialImage.alt}
+            className="absolute inset-0 size-full object-cover"
+          />
         </div>
         <div className="min-w-0 p-3.5 sm:p-4">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#7c857d]">{currentLabel}</p>

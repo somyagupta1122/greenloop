@@ -98,9 +98,9 @@ export function createBackend(options = {}) {
   if (!postgres) supportModel.ensureRequests(datasetModel.load().supportRequests);
 
   const paymentProvider = options.paymentProvider ?? createMockPaymentProvider(options.paymentOptions);
-  const paymentService = createPaymentService({ paymentModel, provider: paymentProvider, datasetModel,
-    runWebhook: operation => postgres ? postgres.run(operation) : operation() });
   const monetizationService = createMonetizationService({ model: monetizationModel, provider: paymentProvider, datasetModel, userModel, adminModel, auctionModel });
+  const paymentService = createPaymentService({ paymentModel, provider: paymentProvider, datasetModel, monetizationModel, monetizationService,
+    runWebhook: operation => postgres ? postgres.run(operation) : operation() });
   const datasetService = createDatasetService({ datasetModel, userModel, negotiationModel, paymentModel, supportModel, adminModel, auctionModel, monetizationService });
   const auctionService = createAuctionService({ auctionModel, datasetModel, datasetService, userModel, adminModel, negotiationModel, monetizationService });
   const authService = createAuthService({ userModel, sessionModel, datasetModel, dataDir, production, adminModel });

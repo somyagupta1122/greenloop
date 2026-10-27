@@ -90,12 +90,12 @@ export default function LandedCostCard({
         {/* Comparison Tri-Card Grid */}
         <div className="grid gap-3 sm:grid-cols-3">
           {/* 1. Conventional Virgin Benchmark */}
-          <div className="flex flex-col justify-between rounded-xl border border-[#e2e7df] bg-[#f9faf8] p-3 dark:border-steel-800 dark:bg-white/[0.02]">
+          <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-[#e2e7df] bg-[#f9faf8] p-3 dark:border-steel-800 dark:bg-white/[0.02]">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#69796e] dark:text-gray-400">
                 Virgin Material Benchmark
               </span>
-              <p className="mt-1 font-archivo text-xl font-bold text-[#1d3524] dark:text-white">
+              <p className="mt-1 font-archivo text-lg sm:text-xl font-bold text-[#1d3524] dark:text-white break-words">
                 {benchmark ? formatINRPerT(benchmark.landedCostPerT) : "Unavailable"}
               </p>
               {benchmark && (
@@ -119,16 +119,21 @@ export default function LandedCostCard({
           </div>
 
           {/* 2. Reclaimed Landed Cost */}
-          <div className="flex flex-col justify-between rounded-xl border border-[#cbe3d1] bg-[#f1f8f3] p-3 dark:border-[#2f5e3e] dark:bg-[#1a3825]/40">
+          <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-[#cbe3d1] bg-[#f1f8f3] p-3 dark:border-[#2f5e3e] dark:bg-[#1a3825]/40">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#265d34] dark:text-[#9de4b2]">
                 GreenLoop Landed Cost
               </span>
-              <p className="mt-1 font-archivo text-xl font-bold text-[#1a5b30] dark:text-[#00e599]">
+              <p className="mt-1 font-archivo text-lg sm:text-xl font-bold text-[#1a5b30] dark:text-[#00e599] break-words">
                 {reusableLandedCostPerT !== null
                   ? formatINRPerT(reusableLandedCostPerT)
-                  : `~${formatINRPerT(reusableLogisticsPerT)} (logistics only)`}
+                  : `~${formatINRPerT(reusableLogisticsPerT)}`}
               </p>
+              {reusableLandedCostPerT === null && (
+                <span className="block text-[11px] font-medium text-[#2f6a3d] dark:text-[#9de4b2]">
+                  (logistics only)
+                </span>
+              )}
               <p className="text-xs text-[#396944] dark:text-gray-300">
                 {reusableTotalCost !== null
                   ? `Total ${formatINR(reusableTotalCost)}`
@@ -150,12 +155,12 @@ export default function LandedCostCard({
           </div>
 
           {/* 3. Estimated Savings Delta */}
-          <div className="flex flex-col justify-between rounded-xl border border-[#d6dfd7] bg-white p-3 shadow-2xs dark:border-steel-800 dark:bg-[#16251b]">
+          <div className="flex min-w-0 flex-col justify-between overflow-hidden rounded-xl border border-[#d6dfd7] bg-white p-3 shadow-2xs dark:border-steel-800 dark:bg-[#16251b]">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#637567] dark:text-gray-400">
                 Estimated Net Savings
               </span>
-              <p className="mt-1 font-archivo text-xl font-bold text-[#1a3827] dark:text-white">
+              <p className="mt-1 font-archivo text-lg sm:text-xl font-bold text-[#1a3827] dark:text-white break-words">
                 {totalSavings !== null && totalSavings > 0
                   ? formatINR(totalSavings)
                   : totalSavings !== null && totalSavings < 0

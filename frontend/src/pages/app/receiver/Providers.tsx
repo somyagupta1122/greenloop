@@ -3,9 +3,10 @@ import MatchDetailsPanel from "@/components/greenloop/MatchDetailsPanel";
 import AuctionsBoard from "@/components/auctions/AuctionsBoard";
 import SearchFilterBar from "@/components/greenloop/SearchFilterBar";
 import StatusBadge from "@/components/greenloop/StatusBadge";
-import { materialMediaFor, ambientMedia } from "@/config/appMedia";
+import { ambientMedia } from "@/config/appMedia";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { useAuth } from "@/context/AuthContext.helpers";
-import ReceiverCheckoutModal from "@/components/greenloop/ReceiverCheckoutModal";
+import DirectMaterialRequest from "@/components/greenloop/DirectMaterialRequest";
 import MaterialPassportDrawer from "@/components/greenloop/MaterialPassportDrawer";
 import { contextualMatch } from "@shared/domain/capacity";
 import type { AllocationCandidate, MaterialCondition, MaterialPassport, MaterialTypeKey, Project, ProviderMaterialListing } from "@shared/domain/types";
@@ -99,7 +100,7 @@ export default function Providers() {
     const maxDistParam = searchParams.get("maxDistance");
     if (maxDistParam !== null) setDistanceTier(maxDistParam);
   }, [searchParams]);
-  const [selectedListingForOrder, setSelectedListingForOrder] = useState<ProviderMaterialListing | null>(null);
+  const [selectedListingForRequest, setSelectedListingForRequest] = useState<ProviderMaterialListing | null>(null);
   const [activePassportListing, setActivePassportListing] = useState<ProviderMaterialListing | null>(null);
   const listings = useMemo(() => dataset.providerListings ?? [], [dataset.providerListings]);
 
@@ -508,35 +509,6 @@ export default function Providers() {
           <button type="button" onClick={() => setActiveTab("auctions")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "auctions" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c] dark:text-white" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>{t("auctions.tab")}</button>
         </div>
 
-
-        {/* ------------------------------------------------------ */}
-        {/* Haulage Distance Filter Strip (All Providers tab)      */}
-        {/* ------------------------------------------------------ */}
-        {activeTab === "providers" && (
-          <div className="mb-5 flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-steel-500 dark:text-gray-400">Haulage Radius:</span>
-            {[
-              { id: "", label: "All Corridors" },
-              { id: "25", label: "< 25 km (Local Yard)" },
-              { id: "50", label: "< 50 km (Metro Tier)" },
-              { id: "100", label: "< 100 km (Regional Tier)" },
-            ].map((tier) => (
-              <button
-                key={tier.id}
-                type="button"
-                onClick={() => setDistanceTier(tier.id)}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  distanceTier === tier.id
-                    ? "bg-[#16733d] text-white shadow-xs dark:bg-[#00e599] dark:text-[#0c1811]"
-                    : "border border-steel-200 bg-white text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:bg-[#17251d] dark:text-steel-300"
-                }`}
-              >
-                {tier.label}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* ------------------------------------------------------ */}
         {/* All Providers — grid / list                             */}
         {/* ------------------------------------------------------ */}
@@ -558,7 +530,6 @@ export default function Providers() {
               variants={{ hidden: {}, show: { transition: { staggerChildren: 0.05 } } }}
             >
               {sortedListings.map((listing) => {
-                const media = materialMediaFor(listing.materialType);
                 const stock = stockStatus(listing);
                 const isSelected = activePassportListing?.materialId === listing.materialId;
                 const isVerified = listing.verificationStatus === "verified";
@@ -586,10 +557,9 @@ export default function Providers() {
                     <div>
                       {/* Material Image */}
                       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-steel-100 dark:bg-steel-800">
-                        <img
-                          src={media.src}
+                        <MaterialCoverImage
+                          material={listing}
                           alt={listing.name || materialTypeLabel(listing.materialType)}
-                          loading="lazy"
                           className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
                         />
                         <div className="absolute start-2.5 top-2.5">
@@ -708,11 +678,7 @@ export default function Providers() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (activePassportListing?.materialId === listing.materialId) {
-                              setSelectedListingForOrder(listing);
-                            } else {
-                              setActivePassportListing(listing);
-                            }
+                            setSelectedListingForRequest(listing);
                           }}
                           className="mt-3.5 flex w-full items-center justify-center rounded-xl bg-[#164b2d] px-3.5 py-2.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#22633e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#164b2d] dark:bg-[#1c5434] dark:hover:bg-[#287247]"
                         >
@@ -827,7 +793,8 @@ export default function Providers() {
                             {matchCandidate ? `${Math.round(matchCandidate.score * 100)}% Match` : "N/A"}
                           </p>
                         </div>
-                        <div className="flex items-center justify-end">
+                        <div className="flex flex-wrap items-center justify-end gap-3">
+                          {["pending", "accepted"].includes(offer.status) && <Link to={`/app/negotiations/${offer.id}`} className="text-sm font-semibold text-loop-700 hover:underline dark:text-loop-300">{t("negotiationChat.open")}</Link>}
                           {demand && <Link to={`/app/receiver/demand?demand=${encodeURIComponent(demand.id)}${offer.status === "pending" ? `&offer=${encodeURIComponent(offer.id)}` : ""}`} className="text-sm font-semibold text-[#416d4b] hover:underline dark:text-[#b8d0bd]">{offer.status === "pending" ? "Respond" : "View request"}</Link>}
                         </div>
                       </div>
@@ -848,12 +815,11 @@ export default function Providers() {
         )}
         {activeTab === "auctions" && <AuctionsBoard />}
 
-        {selectedListingForOrder && (
-          <ReceiverCheckoutModal
-            isOpen={Boolean(selectedListingForOrder)}
-            onClose={() => setSelectedListingForOrder(null)}
-            listing={selectedListingForOrder}
-            defaultQuantityT={Math.min(selectedListingForOrder.availableT, 10)}
+        {selectedListingForRequest && (
+          <DirectMaterialRequest
+            listing={selectedListingForRequest}
+            isOpen={Boolean(selectedListingForRequest)}
+            onClose={() => setSelectedListingForRequest(null)}
           />
         )}
 
@@ -865,7 +831,7 @@ export default function Providers() {
           mode="receiver"
           onRequestMaterial={() => {
             if (activePassportListing) {
-              setSelectedListingForOrder(activePassportListing);
+              setSelectedListingForRequest(activePassportListing);
             }
           }}
         />

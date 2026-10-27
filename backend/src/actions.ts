@@ -103,7 +103,18 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
     if (!record || dataset.bookings.some(item => item.materialId === id)) return false;
     const activeOffers = (dataset.offers ?? []).some(item => item.passportId === id && ["pending", "accepted"].includes(item.status));
     if (activeOffers && (input.type !== record.type || input.condition !== record.condition || input.grade !== record.grade)) return false;
-    const updated: MaterialPassport = { ...record, ...input, pricePerT: input.pricePerT ?? undefined, availableFrom: input.availableFrom ?? undefined, quantityRangeT: [Math.min(record.quantityRangeT[0], input.quantityT), Math.max(record.quantityRangeT[1], input.quantityT)], originalQuantity: input.quantityT / (record.conversionFactor || 1), ...(input.reusable !== undefined ? { reusable: input.reusable } : {}), ...(input.geo ? { geo: input.geo } : {}) };
+    const updated: MaterialPassport = {
+      ...record,
+      ...input,
+      pricePerT: input.pricePerT ?? undefined,
+      availableFrom: input.availableFrom ?? undefined,
+      quantityRangeT: [Math.min(record.quantityRangeT[0], input.quantityT), Math.max(record.quantityRangeT[1], input.quantityT)],
+      originalQuantity: input.quantityT / (record.conversionFactor || 1),
+      ...(input.reusable !== undefined ? { reusable: input.reusable } : {}),
+      ...(input.allowNegotiation !== undefined ? { allowNegotiation: input.allowNegotiation } : {}),
+      ...(input.isQuickPublished !== undefined ? { isQuickPublished: input.isQuickPublished } : {}),
+      ...(input.geo ? { geo: input.geo } : {}),
+    };
     dataset = { ...dataset, materials: dataset.materials.map(item => item.id === id ? updated : item), events: [...dataset.events, eventFor(dataset, "material.updated", actor, `Material passport ${id} updated`, [id, record.projectId])] };
     return true;
   };
@@ -358,9 +369,24 @@ export function createActions(initial: GreenLoopDataset, actor: Actor) {
     const bookings = dataset.bookings.filter(item => item.demandId === id);
     const committed = bookings.filter(item => item.status !== "cancelled").reduce((sum, item) => sum + item.tonnesT, 0);
     const activeOffers = (dataset.offers ?? []).some(item => item.demandId === id && ["pending", "accepted"].includes(item.status));
-    if (input.requiredT < committed || ((bookings.length || activeOffers) && input.materialType !== record.materialType) || (bookings.length && input.location !== record.location)) return false;
-    if (bookings.some(item => item.status !== "cancelled" && (dataset.slots.find(slot => slot.id === item.slotId)?.date ?? "") > input.period)) return false;
-    const updated: DemandRecord = { ...record, ...input, budgetPerT: input.budgetPerT ?? undefined, geo: input.location === record.location ? record.geo : undefined };
+    const reqT = input.requiredT != null ? input.requiredT : record.requiredT;
+    const matType = input.materialType ?? record.materialType;
+    const loc = input.location ?? record.location;
+    if (reqT < committed || ((bookings.length || activeOffers) && matType !== record.materialType) || (bookings.length && loc !== record.location)) return false;
+    const period = input.period ?? record.period;
+    if (bookings.some(item => item.status !== "cancelled" && (dataset.slots.find(slot => slot.id === item.slotId)?.date ?? "") > period)) return false;
+    const nextStatus = input.status ?? record.status;
+    const updated: DemandRecord = {
+      ...record,
+      ...input,
+      requiredT: reqT,
+      materialType: matType,
+      location: loc,
+      period,
+      status: nextStatus,
+      budgetPerT: input.budgetPerT !== undefined ? (input.budgetPerT ?? undefined) : record.budgetPerT,
+      geo: input.geo !== undefined ? input.geo : (loc === record.location ? record.geo : undefined),
+    };
     dataset = updateDemandCoverage({ ...dataset, demands: dataset.demands.map(item => item.id === id ? updated : item), events: [...dataset.events, eventFor(dataset, "demand.updated", actor, `Material request ${id} updated`, [id, record.receiverId])] }, id);
     return true;
   };

@@ -41,6 +41,7 @@ const providerNavItems: NavItem[] = [
   { icon: <GridIcon fontSize={24} />, name: "Home", key: "explore", path: "/app/explore" },
   { icon: <BoxMoving fontSize={24} />, name: "Inventory", key: "materials", path: "/app/materials" },
   { icon: <ListIcon fontSize={24} />, name: "Active Demand", key: "marketDemand", path: "/app/market-demand" },
+  { icon: <ListIcon fontSize={24} />, name: "Negotiation chat", key: "negotiationChat", path: "/app/negotiations" },
   { icon: <BoxMoving fontSize={24} />, name: "My Orders", key: "bookings-deliveries", path: "/app/bookings-deliveries" },
   { icon: <CheckCircleIcon fontSize={24} />, name: "Verification", key: "verification", path: "/app/verification" },
 ];
@@ -55,6 +56,7 @@ const receiverNavItems: NavItem[] = [
   { icon: <GridIcon fontSize={24} />, name: "Home", key: "explore", path: "/app/receiver/overview" },
   { icon: <BoxTapped fontSize={24} />, name: "Requests", key: "receiverDemand", path: "/app/receiver/demand" },
   { icon: <BoxIconLine fontSize={24} />, name: "Providers", key: "providers", path: "/app/receiver/providers" },
+  { icon: <ListIcon fontSize={24} />, name: "Negotiation chat", key: "negotiationChat", path: "/app/negotiations" },
   { icon: <BoxMoving fontSize={24} />, name: "My Orders", key: "bookings-deliveries", path: "/app/bookings-deliveries" },
   { icon: <CheckCircleIcon fontSize={24} />, name: "Verification", key: "verification", path: "/app/receiver/verification" },
 ];
@@ -354,26 +356,22 @@ const AppSidebar: React.FC = () => {
     >
       <div
         className={cn(
-          "flex items-start py-5 px-1",
+          "flex items-center py-5 px-1",
           !isExpanded && !isHovered ? "xl:justify-center" : "justify-start",
         )}
       >
-        <Link to="/" className="focus:outline-none">
-          {isExpanded || isHovered || isMobileOpen ? (
-            <span className="flex flex-col gap-1">
-              <img src="/images/logo/logo-dark.svg" alt="GreenLoop" width={140} height={34} />
-              <span className="flex items-center gap-1.5 ps-9 text-[10px] font-semibold tracking-wider text-[#9db4a3] uppercase">
-                <span className="size-1.5 rounded-full bg-[#00e599]" aria-hidden="true" />
-                Recovery Network
-              </span>
+        <Link to="/" className="flex items-center gap-2.5 focus:outline-none group">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#f4f2ed] shadow-2xs transition-transform duration-150 group-hover:scale-105">
+            <svg className="size-5" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M22.5 9.5a9 9 0 1 0 2.6 6.4" stroke="#529675" strokeWidth="2.5" fill="none" strokeLinecap="square" />
+              <path d="M25.6 10.8l.3 5.4-5.2-1.7z" fill="#529675" />
+              <circle cx="16" cy="16" r="2.2" fill="#141613" />
+            </svg>
+          </div>
+          {(isExpanded || isHovered || isMobileOpen) && (
+            <span className="font-archivo text-[17px] font-bold tracking-tight text-[#f4f2ed] select-none">
+              GREEN<span className="text-[#529675]">LOOP</span>
             </span>
-          ) : (
-            <img
-              src="/images/logo/logo-icon.svg"
-              alt="Logo"
-              width={32}
-              height={32}
-            />
           )}
         </Link>
       </div>

@@ -17,7 +17,20 @@ const LayoutContent: React.FC = () => {
   const isProviderDirectory = pathname === "/app/receiver/providers";
   const isMyOrders = pathname === "/app/bookings-deliveries" || pathname.startsWith("/app/orders");
   const isReceiverVerification = pathname === "/app/receiver/verification";
+  const isVerification = pathname === "/app/verification";
   const isAssistant = pathname.includes("/assistant");
+
+  const hasOverlayHeader =
+    isWorkspaceHome ||
+    isInventory ||
+    isActiveDemand ||
+    isReceiverDemand ||
+    isProviderDirectory ||
+    isMyOrders ||
+    isReceiverVerification ||
+    isVerification;
+
+  const isFullBleedPage = hasOverlayHeader || isAssistant;
 
   return (
     <div className="relative min-h-screen bg-[#f6f5f0] text-[#26342b] transition-colors duration-300 dark:bg-[#101913] dark:text-[#f2f3ef] xl:flex">
@@ -32,20 +45,12 @@ const LayoutContent: React.FC = () => {
           isMobileOpen ? "ms-0" : "",
         )}
       >
-        <AppHeader overlay={isWorkspaceHome || isActiveDemand || isReceiverDemand || isProviderDirectory || isMyOrders} lightOverlay={isMyOrders} />
+        <AppHeader overlay={hasOverlayHeader} lightOverlay={isMyOrders} />
         <main
           className={cn(
             "greenloop-workspace mx-auto w-full",
-            isWorkspaceHome
+            isFullBleedPage
               ? "max-w-none p-0"
-              : isInventory
-                ? "max-w-none p-0"
-              : isActiveDemand
-                ? "max-w-none p-0"
-              : isReceiverDemand
-                ? "max-w-none p-0"
-              : isProviderDirectory || isMyOrders || isReceiverVerification || isAssistant
-                ? "max-w-none p-0"
               : "max-w-app p-4 sm:p-card xl:p-section",
           )}
         >

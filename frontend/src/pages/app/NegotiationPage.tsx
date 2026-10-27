@@ -10,9 +10,7 @@ import { useTranslation } from "react-i18next";
 import Button from "@/components/ui/button/Button";
 import LandedCostCard from "@/components/greenloop/LandedCostCard";
 import { Modal } from "@/components/ui/modal";
-import { materialMediaFor } from "@/config/appMedia";
-import { materialMedia } from "@/components/greenloop/AppExploration.helpers";
-import ReceiverCheckoutModal from "@/components/greenloop/ReceiverCheckoutModal";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 
 type ActiveTab = "conversation" | "offer_terms" | "material_details" | "documents" | "activity";
 
@@ -80,7 +78,6 @@ export default function NegotiationPage() {
   const [isSubmittingMessage, setIsSubmittingMessage] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
   const [isDeclining, setIsDeclining] = useState(false);
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
 
   // Offer creation / counteroffer modal state
   const [showOfferModal, setShowOfferModal] = useState(false);
@@ -192,9 +189,6 @@ export default function NegotiationPage() {
     destination: proposal?.destination || demand.location,
   });
 
-  const mediaList = materialMedia(material);
-  const materialImage = mediaList[0]?.src || materialMediaFor(material.type).src;
-
   // Open modal with prefilled data
   const openCreateOrCounterModal = (mode: "create" | "counter") => {
     setOfferModalMode(mode);
@@ -277,13 +271,10 @@ export default function NegotiationPage() {
       if (result?.capacityIssue) {
         setNotice({ text: result.capacityIssue, type: "error" });
       } else if (result?.status === "confirmed") {
-        setNotice({ text: "Agreed terms accepted! Order has been established.", type: "success" });
-        if (!isProvider) {
-          setShowPaymentModal(true);
-        }
+        setNotice({ text: "Agreed terms accepted! Order has been established. You can manage scheduling and payment in My Orders.", type: "success" });
       } else if (result?.status === "holding") {
         setNotice({
-          text: "Both parties approved Final Terms. Order is held awaiting intake scheduling.",
+          text: "Both parties approved Final Terms. View in My Orders to select receiving delivery schedule.",
           type: "success",
         });
       } else if (result) {
@@ -346,11 +337,14 @@ export default function NegotiationPage() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           {/* Left: Material Photo & Meta Info */}
           <div className="flex items-center gap-4 min-w-0">
-            <img
-              src={materialImage}
-              alt={material.name || materialTypeLabel(material.type)}
-              className="size-16 sm:size-20 rounded-2xl object-cover border border-steel-100 dark:border-steel-800 shrink-0 shadow-2xs"
-            />
+            <div className="size-16 sm:size-20 shrink-0 overflow-hidden rounded-2xl border border-steel-100 dark:border-steel-800 shadow-2xs">
+              <MaterialCoverImage
+                material={material}
+                alt={material.name || materialTypeLabel(material.type)}
+                className="size-full object-cover"
+                compact
+              />
+            </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-archivo text-xl sm:text-2xl font-bold tracking-tight text-ink-900 dark:text-white">
@@ -527,29 +521,18 @@ export default function NegotiationPage() {
                 {booking ? `Final Terms Approved — Order #${booking.id} Established` : "Negotiation Completed — Final Terms Agreed"}
               </p>
               <p className="text-xs text-emerald-800 dark:text-emerald-300">
-                Both parties agreed to {proposal?.quantityT ?? booking?.tonnesT ?? 10} t at {formatINRPerT(booking?.agreedPricePerT ?? proposal?.pricePerT ?? 4900)}. Complete payment into secure escrow to lock order.
+                Both parties agreed to {proposal?.quantityT ?? booking?.tonnesT ?? 10} t at {formatINRPerT(booking?.agreedPricePerT ?? proposal?.pricePerT ?? 4900)}. View in My Orders to manage schedule and complete escrow deposit.
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {!isProvider && (
-              <button
-                type="button"
-                id="make-payment-escrow-banner-btn"
-                onClick={() => setShowPaymentModal(true)}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#164b2d] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#123e25]"
-              >
-                🔒 Make Payment &amp; Escrow →
-              </button>
-            )}
-            {booking && (
-              <Link
-                to={`/app/orders/${booking.id}`}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-emerald-700 bg-white px-4 text-xs font-bold text-emerald-800 shadow-sm transition hover:bg-emerald-50 dark:bg-[#122319] dark:text-emerald-300 dark:border-emerald-800"
-              >
-                Order Workspace
-              </Link>
-            )}
+            <Link
+              to={booking ? `/app/orders/${booking.id}` : "/app/bookings-deliveries"}
+              id="view-in-my-orders-banner-btn"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#164b2d] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#123e25]"
+            >
+              📦 View in My Orders →
+            </Link>
           </div>
         </div>
       )}
@@ -837,17 +820,14 @@ export default function NegotiationPage() {
                       <div className="mt-5 pt-3.5 border-t border-steel-100 dark:border-steel-800">
                         {isConfirmed || isFinalTermsAgreed ? (
                           <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                            <span>✓ Terms Agreed &amp; Finalized {booking ? `(Order #${booking.id})` : "(Ready for Escrow Deposit)"}</span>
-                            {!isProvider && (
-                              <button
-                                type="button"
-                                id="pay-secure-order-card-btn"
-                                onClick={() => setShowPaymentModal(true)}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#164b2d] px-4 py-2 text-xs font-bold text-white hover:bg-[#123e25] shadow-xs transition"
-                              >
-                                🔒 Pay &amp; Secure Order →
-                              </button>
-                            )}
+                            <span>✓ Terms Agreed &amp; Finalized {booking ? `(Order #${booking.id})` : "(Awaiting Schedule in My Orders)"}</span>
+                            <Link
+                              to={booking ? `/app/orders/${booking.id}` : "/app/bookings-deliveries"}
+                              id="go-to-my-orders-card-btn"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#164b2d] px-4 py-2 text-xs font-bold text-white hover:bg-[#123e25] shadow-xs transition"
+                            >
+                              📦 Go to My Orders →
+                            </Link>
                           </div>
                         ) : awaitingMe && !approvedByMe && offer.status === "pending" ? (
                           <div className="flex flex-wrap items-center gap-2.5">
@@ -1625,17 +1605,6 @@ export default function NegotiationPage() {
             </div>
           </form>
         </Modal>
-      )}
-
-      {showPaymentModal && (
-        <ReceiverCheckoutModal
-          isOpen={showPaymentModal}
-          onClose={() => setShowPaymentModal(false)}
-          booking={booking}
-          material={material}
-          agreedPricePerT={currentPrice}
-          defaultQuantityT={currentQuantity}
-        />
       )}
     </main>
   );

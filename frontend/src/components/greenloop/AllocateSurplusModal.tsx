@@ -156,138 +156,173 @@ export default function AllocateSurplusModal({
         </div>
       )}
 
-      {successMsg && (
-        <div role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
-          {successMsg}
+      {successMsg ? (
+        <div className="mt-4 py-8 text-center">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+            <svg className="size-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          </div>
+          <h3 className="mt-4 font-archivo text-lg font-bold text-[#14261c] dark:text-white">
+            Allocation Confirmed
+          </h3>
+          <p className="mt-1.5 text-xs text-[#5a6b5e] dark:text-gray-300">
+            {successMsg}
+          </p>
+          <div className="mt-6 flex justify-center">
+            <button
+              type="button"
+              onClick={handleClose}
+              className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#164b2d] px-6 text-xs font-bold text-white shadow-sm transition hover:bg-[#22633e]"
+            >
+              Done
+            </button>
+          </div>
         </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-        {/* Receiver Select */}
-        <div>
-          <label htmlFor={receiverSelectId} className="block text-xs font-bold uppercase tracking-wider text-[#5a6b5e] dark:text-gray-300">
-            Target Receiver Facility
-          </label>
-          <select
-            id={receiverSelectId}
-            value={selectedReceiverId}
-            onChange={(e) => setSelectedReceiverId(e.target.value)}
-            disabled={isSubmitting}
-            className="mt-1.5 w-full rounded-xl border border-[#d2cfc4] bg-white px-3.5 py-2.5 text-sm text-[#14261c] shadow-xs focus:border-[#00e599] focus:outline-none focus:ring-1 focus:ring-[#00e599] dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
-          >
-            {receivers.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name} · {r.location || "Facility"} {r.dailyIntakeT ? `(${r.dailyIntakeT} t/day)` : ""}
-              </option>
-            ))}
-          </select>
+      ) : availableT <= 0 ? (
+        <div className="mt-4 py-6 text-center">
+          <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 mb-3">
+            <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+          </div>
+          <h3 className="font-archivo text-base font-bold text-[#14261c] dark:text-white">
+            No Surplus Available to Allocate
+          </h3>
+          <p className="mt-1.5 max-w-sm mx-auto text-xs leading-relaxed text-[#5a6b5e] dark:text-gray-300">
+            All {ledger.totalT.toFixed(1)} t of this asset is currently committed ({ledger.committedT.toFixed(1)} t) or reserved ({ledger.reservedT.toFixed(1)} t) for active receiver bookings. Fulfill existing deliveries or reschedule to release capacity.
+          </p>
+          <div className="mt-6 flex justify-center">
+            <button
+              type="button"
+              onClick={handleClose}
+              className="inline-flex min-h-10 items-center justify-center rounded-full bg-[#164b2d] px-6 text-xs font-bold text-white shadow-sm transition hover:bg-[#22633e]"
+            >
+              Close
+            </button>
+          </div>
         </div>
-
-        {/* Delivery Date */}
-        <div>
-          <label htmlFor={dateInputId} className="block text-xs font-bold uppercase tracking-wider text-[#5a6b5e] dark:text-gray-300">
-            Proposed Delivery Date
-          </label>
-          <input
-            id={dateInputId}
-            type="date"
-            min={todayStr}
-            value={deliveryDate}
-            onChange={(e) => setDeliveryDate(e.target.value)}
-            disabled={isSubmitting}
-            className="mt-1.5 w-full rounded-xl border border-[#d2cfc4] bg-white px-3.5 py-2.5 text-sm text-[#14261c] shadow-xs focus:border-[#00e599] focus:outline-none focus:ring-1 focus:ring-[#00e599] dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
-          />
-        </div>
-
-        {/* Quantity */}
-        <div>
-          <div className="flex items-center justify-between">
-            <label htmlFor={tonnageInputId} className="block text-xs font-bold uppercase tracking-wider text-[#5a6b5e] dark:text-gray-300">
-              Allocation Quantity (Tonnes)
+      ) : (
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {/* Receiver Select */}
+          <div>
+            <label htmlFor={receiverSelectId} className="block text-xs font-bold uppercase tracking-wider text-[#5a6b5e] dark:text-gray-300">
+              Target Receiver Facility
             </label>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold text-[#00a86b] dark:text-[#00e599]">
-                Max available: {availableT.toFixed(1)} t
-              </span>
-              {availableT > 0 && numTonnes !== availableT && (
+            <select
+              id={receiverSelectId}
+              value={selectedReceiverId}
+              onChange={(e) => setSelectedReceiverId(e.target.value)}
+              disabled={isSubmitting}
+              className="mt-1.5 w-full rounded-xl border border-[#d2cfc4] bg-white px-3.5 py-2.5 text-sm text-[#14261c] shadow-xs focus:border-[#00e599] focus:outline-none focus:ring-1 focus:ring-[#00e599] dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
+            >
+              {receivers.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} · {r.location || "Facility"} {r.dailyIntakeT ? `(${r.dailyIntakeT} t/day)` : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Delivery Date */}
+          <div>
+            <label htmlFor={dateInputId} className="block text-xs font-bold uppercase tracking-wider text-[#5a6b5e] dark:text-gray-300">
+              Proposed Delivery Date
+            </label>
+            <input
+              id={dateInputId}
+              type="date"
+              min={todayStr}
+              value={deliveryDate}
+              onChange={(e) => setDeliveryDate(e.target.value)}
+              disabled={isSubmitting}
+              className="mt-1.5 w-full rounded-xl border border-[#d2cfc4] bg-white px-3.5 py-2.5 text-sm text-[#14261c] shadow-xs focus:border-[#00e599] focus:outline-none focus:ring-1 focus:ring-[#00e599] dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
+            />
+          </div>
+
+          {/* Quantity */}
+          <div>
+            <div className="flex items-center justify-between">
+              <label htmlFor={tonnageInputId} className="block text-xs font-bold uppercase tracking-wider text-[#5a6b5e] dark:text-gray-300">
+                Allocation Quantity (Tonnes)
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold text-[#00a86b] dark:text-[#00e599]">
+                  Max available: {availableT.toFixed(1)} t
+                </span>
+                {availableT > 0 && numTonnes !== availableT && (
+                  <button
+                    type="button"
+                    onClick={() => setTonnesT(availableT.toString())}
+                    className="rounded bg-[#00e599]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#008f5d] transition hover:bg-[#00e599]/25 dark:text-[#00e599]"
+                  >
+                    Use Max ({availableT.toFixed(1)} t)
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              id={tonnageInputId}
+              type="number"
+              step="0.1"
+              min="0.1"
+              max={availableT}
+              value={tonnesT}
+              onChange={(e) => setTonnesT(e.target.value)}
+              disabled={isSubmitting || availableT <= 0}
+              className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm shadow-xs focus:outline-none focus:ring-1 ${
+                isOverAllocated
+                  ? "border-red-400 bg-red-50 text-red-900 focus:border-red-500 focus:ring-red-500 dark:border-red-800 dark:bg-red-950/20 dark:text-red-200"
+                  : "border-[#d2cfc4] bg-white text-[#14261c] focus:border-[#00e599] focus:ring-[#00e599] dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
+              }`}
+            />
+
+            {isOverAllocated && (
+              <div className="mt-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+                <p className="font-semibold">Quantity exceeds available surplus ({availableT.toFixed(1)} t)</p>
+                <p className="mt-0.5 opacity-90">
+                  The remaining {((ledger.committedT || 0) + (ledger.reservedT || 0)).toFixed(1)} t is already committed or reserved for active receiver bookings.
+                </p>
                 <button
                   type="button"
                   onClick={() => setTonnesT(availableT.toString())}
-                  className="rounded bg-[#00e599]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#008f5d] transition hover:bg-[#00e599]/25 dark:text-[#00e599]"
+                  className="mt-2 inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-red-700"
                 >
-                  Use Max ({availableT.toFixed(1)} t)
+                  Cap at Maximum Available ({availableT.toFixed(1)} t)
                 </button>
-              )}
+              </div>
+            )}
+
+            <div className="mt-2 flex items-center justify-between text-[11px] text-[#6e7b71] dark:text-gray-400">
+              <span>Remaining surplus after allocation:</span>
+              <span className={`font-mono font-bold ${isOverAllocated ? "text-red-600 dark:text-red-400" : "text-[#14261c] dark:text-white"}`}>
+                {remainingSurplus.toFixed(1)} t
+              </span>
             </div>
           </div>
-          <input
-            id={tonnageInputId}
-            type="number"
-            step="0.1"
-            min="0.1"
-            max={availableT}
-            value={tonnesT}
-            onChange={(e) => setTonnesT(e.target.value)}
-            disabled={isSubmitting || availableT <= 0}
-            className={`mt-1.5 w-full rounded-xl border px-3.5 py-2.5 text-sm shadow-xs focus:outline-none focus:ring-1 ${
-              isOverAllocated
-                ? "border-red-400 bg-red-50 text-red-900 focus:border-red-500 focus:ring-red-500 dark:border-red-800 dark:bg-red-950/20 dark:text-red-200"
-                : "border-[#d2cfc4] bg-white text-[#14261c] focus:border-[#00e599] focus:ring-[#00e599] dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
-            }`}
-          />
 
-          {isOverAllocated && (
-            <div className="mt-2 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
-              <p className="font-semibold">Quantity exceeds available surplus ({availableT.toFixed(1)} t)</p>
-              <p className="mt-0.5 opacity-90">
-                The remaining {((ledger.committedT || 0) + (ledger.reservedT || 0)).toFixed(1)} t is already committed or reserved for active receiver bookings.
-              </p>
-              <button
-                type="button"
-                onClick={() => setTonnesT(availableT.toString())}
-                className="mt-2 inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-red-700"
-              >
-                Cap at Maximum Available ({availableT.toFixed(1)} t)
-              </button>
-            </div>
-          )}
-
-          {availableT <= 0 && (
-            <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
-              <p className="font-semibold">No surplus available to allocate</p>
-              <p className="mt-0.5 opacity-90">
-                All {ledger.totalT.toFixed(1)} t of this asset is committed ({ledger.committedT.toFixed(1)} t) or reserved ({ledger.reservedT.toFixed(1)} t). Fulfill existing deliveries or reschedule to release capacity.
-              </p>
-            </div>
-          )}
-
-          <div className="mt-2 flex items-center justify-between text-[11px] text-[#6e7b71] dark:text-gray-400">
-            <span>Remaining surplus after allocation:</span>
-            <span className={`font-mono font-bold ${isOverAllocated ? "text-red-600 dark:text-red-400" : "text-[#14261c] dark:text-white"}`}>
-              {remainingSurplus.toFixed(1)} t
-            </span>
+          {/* Buttons */}
+          <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-[#edebe4] dark:border-steel-800">
+            <button
+              type="button"
+              onClick={handleClose}
+              disabled={isSubmitting}
+              className="rounded-full border border-[#d2cfc4] px-4 py-2 text-xs font-semibold text-[#48564c] transition hover:bg-[#f2f1ec] dark:border-steel-700 dark:text-gray-300 dark:hover:bg-steel-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmitting || isOverAllocated}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#00e599] px-5 py-2 text-xs font-bold text-[#0c1811] shadow-xs transition hover:bg-[#34f5b0] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSubmitting ? "Allocating..." : "Confirm Partial Allocation"}
+            </button>
           </div>
-        </div>
-
-        {/* Buttons */}
-        <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-[#edebe4] dark:border-steel-800">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={isSubmitting}
-            className="rounded-full border border-[#d2cfc4] px-4 py-2 text-xs font-semibold text-[#48564c] transition hover:bg-[#f2f1ec] dark:border-steel-700 dark:text-gray-300 dark:hover:bg-steel-800"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={isSubmitting || isOverAllocated || availableT <= 0}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#00e599] px-5 py-2 text-xs font-bold text-[#0c1811] shadow-xs transition hover:bg-[#34f5b0] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isSubmitting ? "Allocating..." : "Confirm Partial Allocation"}
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
     </Modal>
   );
 }

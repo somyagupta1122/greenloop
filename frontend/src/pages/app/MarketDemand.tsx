@@ -1,5 +1,6 @@
 import PageMeta from "@/components/common/PageMeta";
 import { materialMedia } from "@/components/greenloop/AppExploration.helpers";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import MatchDetailsPanel from "@/components/greenloop/MatchDetailsPanel";
 import ReceiverDiscovery from "@/components/greenloop/ReceiverDiscovery";
 import SearchFilterBar from "@/components/greenloop/SearchFilterBar";
@@ -221,32 +222,68 @@ export default function MarketDemand() {
       <section className="relative">
         <VideoPanel
           video={ambientVideo.activeDemand}
-          aspect="min-h-[340px] sm:min-h-[365px] lg:min-h-[385px]"
+          aspect="min-h-[350px] sm:min-h-[365px] lg:min-h-[385px]"
           className="rounded-none border-0 shadow-none"
-          scrim="bg-gradient-to-r from-[#14271b]/95 via-[#14271b]/75 to-[#14271b]/20"
+          scrim="bg-gradient-to-r from-[#0d1e13]/95 via-[#0e2216]/80 to-[#122b1b]/35"
         >
-          <div className="relative z-10 flex h-full flex-col justify-center px-5 pt-24 pb-10 sm:px-9 sm:pt-24 lg:px-12 xl:px-16">
-            <p className="w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#d8e5d9] backdrop-blur-sm sm:text-xs">GreenLoop Operations</p>
-            <h1 className="mt-4 font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-[3.5rem]">Active <span className="text-[#6ee584]">Demand</span></h1>
+          <div className="relative z-10 mx-auto flex h-full max-w-[1600px] flex-col justify-start px-4 pt-24 pb-12 sm:px-6 sm:pt-26 sm:pb-14 lg:pt-28 lg:pb-16 xl:px-10">
+            <span className="inline-flex w-fit items-center rounded-full border border-white/20 bg-[#12251b]/45 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#d2dfd2] backdrop-blur-sm sm:text-xs">
+              GREENLOOP OPERATIONS
+            </span>
+            <h1 className="mt-3.5 font-archivo text-4xl font-bold tracking-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.45)] sm:text-5xl lg:text-[52px]">
+              Active Demand
+            </h1>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/85 drop-shadow-sm sm:text-base">
+              Receivers are asking for material. Offer yours directly using a Material Passport, your material’s digital record.
+            </p>
+            <div className="mt-4 flex items-center gap-2.5 text-xs text-white/80 sm:text-sm">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white/90 backdrop-blur-sm">
+                <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                  <line x1="12" y1="22.08" x2="12" y2="12" />
+                </svg>
+              </span>
+              <span>Help projects access recovered materials and reduce construction waste.</span>
+            </div>
           </div>
         </VideoPanel>
 
-      <section aria-label="Demand summary" className="relative z-10 mx-3 mt-4 grid grid-cols-2 gap-2 sm:mx-6 xl:mx-10 xl:grid-cols-4">
-        {metrics.map((metric, index) => (
-          <motion.div key={metric.label} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: index * 0.07 }} className="flex min-h-[64px] items-center gap-2.5 rounded-[15px] border border-[#e8e5dc] bg-[#fffefa]/95 px-3 py-2 shadow-[0_6px_18px_rgba(26,42,31,0.09)] backdrop-blur-md dark:border-steel-700 dark:bg-[#17251d]/95 sm:px-3.5">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#eaf2ea] text-[#487454] dark:bg-[#284233] dark:text-[#b6d1bd]"><DemandMetricIcon kind={metric.kind} /></span>
-            <div className="min-w-0">
-              <p className="font-archivo text-base font-bold leading-4 text-[#1d2c23] dark:text-white">{metric.value}</p>
-              <p className="mt-0.5 truncate text-[10px] font-semibold leading-3 text-[#38483e] dark:text-gray-200 sm:text-[11px]">{metric.label}</p>
-              <p className="mt-0.5 hidden truncate text-[9px] leading-3 text-[#828b83] dark:text-gray-400 sm:block">{metric.note}</p>
-            </div>
-          </motion.div>
-        ))}
-      </section>
+        <section
+          aria-label="Demand summary"
+          className="relative z-20 mx-auto max-w-[1600px] px-4 sm:px-6 xl:px-10 -mt-10 sm:-mt-12 lg:-mt-13"
+        >
+          <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4 lg:gap-4">
+            {metrics.map((metric, index) => (
+              <motion.div
+                key={metric.label}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, delay: index * 0.07 }}
+                className="flex min-h-[76px] items-center gap-3.5 rounded-2xl border border-[#e5e2da] bg-white px-4 py-3.5 shadow-[0_10px_25px_rgba(20,35,25,0.08)] backdrop-blur-md dark:border-steel-700 dark:bg-[#17251d] sm:px-4 sm:py-3.5"
+              >
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#eef5ee] text-[#2c6e43] dark:bg-[#284233] dark:text-[#b6d1bd]">
+                  <DemandMetricIcon kind={metric.kind} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-archivo text-xl font-bold leading-tight text-[#17251d] dark:text-white sm:text-2xl">
+                    {metric.value}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs font-bold text-[#1f2e24] dark:text-gray-100 sm:text-[13px]">
+                    {metric.label}
+                  </p>
+                  <p className="mt-0.5 truncate text-[10px] text-[#717c72] dark:text-gray-400 sm:text-[11px]">
+                    {metric.note}
+                  </p>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </section>
       </section>
 
       <div className="mx-auto max-w-app px-4 sm:px-card xl:px-section">
-      <div className="mt-4 mb-6 flex flex-wrap gap-1.5 rounded-full border border-[#e5e2da] bg-[#f7f6f0] p-1.5 shadow-sm dark:border-steel-800 dark:bg-[#1a2b21] sm:w-max">
+        <div className="mt-6 sm:mt-8 mb-6 flex flex-wrap gap-1.5 rounded-full border border-[#e5e2da] bg-[#f7f6f0] p-1.5 shadow-sm dark:border-steel-800 dark:bg-[#1a2b21] sm:w-max">
         <button type="button" onClick={() => setActiveTab("receivers")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "receivers" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c]" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>All Receivers</button>
         <button type="button" onClick={() => setActiveTab("sent")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "sent" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c]" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Requests Sent</button>
         <button type="button" onClick={() => setActiveTab("received")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold transition-all duration-200 hover:-translate-y-px sm:flex-none ${activeTab === "received" ? "bg-[#315b3c] text-white shadow-[0_4px_12px_rgba(49,91,60,0.2)] dark:bg-[#527e5c]" : "text-[#7c857d] hover:bg-white/70 hover:text-[#26362c] dark:text-gray-400 dark:hover:bg-[#2c4233]/50 dark:hover:text-white"}`}>Requests Received</button>
@@ -599,10 +636,11 @@ export default function MarketDemand() {
               const passport = dataset.materials.find((item) => item.id === offer.passportId);
               const project = passport && dataset.projects.find((item) => item.id === passport.projectId);
               const receiver = demand && dataset.receivers.find((item) => item.id === demand.receiverId);
-              const photo = passport && materialMedia(passport)[0];
               return (
                 <article key={offer.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5">
-                  {photo ? <img src={photo.src} alt={photo.caption} className="size-12 shrink-0 rounded-md object-cover" /> : <img src={materialMediaFor(passport?.type ?? "").src} alt={materialMediaFor(passport?.type ?? "").alt} className="size-12 shrink-0 rounded-md object-cover" />}
+                  <div className="size-12 shrink-0 overflow-hidden rounded-md border border-steel-100 dark:border-steel-800">
+                    <MaterialCoverImage material={passport} compact className="size-full object-cover" />
+                  </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-[#26362c] dark:text-white">{materialTypeLabel(passport?.type ?? "")} · {offer.offeredQuantityT.toFixed(1)} t</p>
                     <p className="mt-0.5 truncate text-xs text-[#778078] dark:text-gray-400">{project?.name ?? passport?.projectId ?? "Project unavailable"} · {receiver?.name ?? demand?.receiverId ?? "Receiver unavailable"}</p>
@@ -615,7 +653,7 @@ export default function MarketDemand() {
                     <summary className="cursor-pointer text-xs font-semibold text-[#526b58] dark:text-[#b6cfbd]">View details <span aria-hidden="true">→</span></summary>
                     <p className="mt-2 text-xs text-[#778078] dark:text-gray-400">Offer {offer.id} · Request {offer.demandId} · Passport {offer.passportId} · {formatDate(offer.createdAt)}</p>
                   </details>
-                  {offer.status !== "draft" && <Link className="basis-full text-sm font-semibold text-loop-800 underline dark:text-loop-300" to={`/app/negotiations/${offer.id}`}>{t("negotiationOpen")}</Link>}
+                  {offer.status !== "draft" && <Link className="basis-full text-sm font-semibold text-loop-800 underline dark:text-loop-300" to={`/app/negotiations/${offer.id}`}>{t("negotiationChat.open")}</Link>}
                 </article>
               );
             })}

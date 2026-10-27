@@ -19,8 +19,9 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
         negotiationModel.ensure(offer.id, providerUserId, receiverUserId, offer.createdAt);
       }
     }
+    const isOwnDemand = d => mine(d.id) || mine(d.receiverId) || Boolean(user.receiverId && d.receiverId === user.receiverId);
     const materials = dataset.materials.filter(m => (!receiving && mine(m.id)) || bookings.some(b => b.materialId === m.id) || offers.some(o => o.passportId === m.id));
-    const subjects = new Set([...materials, ...bookings, ...offers, ...dataset.projects.filter(p => mine(p.id)), ...dataset.receivers.filter(r => mine(r.id)), ...dataset.demands.filter(d => mine(d.receiverId) || (!receiving && d.targetProviderId === user.email))].map(x => x.id));
+    const subjects = new Set([...materials, ...bookings, ...offers, ...dataset.projects.filter(p => mine(p.id)), ...dataset.receivers.filter(r => mine(r.id)), ...dataset.demands.filter(d => isOwnDemand(d) || (!receiving && d.targetProviderId === user.email))].map(x => x.id));
     const slots = dataset.slots.filter(s => receiving || s.date >= new Date().toISOString().slice(0, 10) || bookings.some(b => b.slotId === s.id)).map(s => ({ ...s, reservedT: dataset.bookings.filter(b => b.slotId === s.id && b.status === 'confirmed' && !bookings.some(ownBooking => ownBooking.id === b.id)).reduce((total, b) => total + b.tonnesT, 0) }));
     const transactionContacts = bookings.filter(booking => booking.receiverAcceptedAt && booking.status !== 'cancelled').flatMap(booking => {
       const contactUserId = datasetModel.ownerId(receiving ? booking.materialId : booking.receiverId);
@@ -79,16 +80,29 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
         ...(material.pricePerT !== undefined ? { pricePerT: material.pricePerT } : {}),
         ...(material.availableFrom ? { availableFrom: material.availableFrom } : {}),
         ...(material.geo || project.geo ? { geo: material.geo ?? project.geo } : {}),
+        allowNegotiation: material.allowNegotiation !== false,
+        isQuickPublished: Boolean(material.isQuickPublished),
       }];
     }) : [];
     const userSupportRequests = (dataset.supportRequests ?? []).filter(item => item.email === user.email);
     supportModel.ensureRequests(userSupportRequests);
     const ticketStatuses = supportModel.publicStatuses(userSupportRequests.map(item => item.id));
-    return { ...dataset, providerListings, transactionContacts, negotiations: negotiationModel.listForUser(user.id, offers), readEventIds: user.readEventIds ?? [], projects: dataset.projects.filter(p => mine(p.id) || materials.some(m => m.projectId === p.id)), materials, slots, bookings,
+    return { ...dataset, providerListings, transactionContacts, negotiations: negotiationModel.listForUser(user.id, offers), readEventIds: user.readEventIds ?? [], projects: dataset.projects.filter(p => mine(p.id) || materials.some(m => m.projectId === p.id)).map(p => ({ ...p, isOwner: mine(p.id), ownerId: datasetModel.ownerId(p.id) })), materials, slots, bookings,
       allocations: dataset.allocations.filter(a => bookings.some(b => b.allocationId === a.id)), offers,
       verifications: dataset.verifications.filter(v => bookings.some(b => b.id === v.bookingId)),
       events: dataset.events.filter(e => e.subjectIds.some(id => subjects.has(id))),
-      demands: (receiving ? dataset.demands : dataset.demands.filter(d => (d.status !== 'DRAFT' && (!d.targetProviderId || d.targetProviderId === user.email)) || d.auctionId && visibleOfferIds.has((dataset.offers ?? []).find(o => o.demandId === d.id)?.id))).map(d => ({ ...d, coveredT: dataset.bookings.filter(b => b.demandId === d.id && b.status === 'confirmed').reduce((sum, b) => sum + b.tonnesT, 0) })),
+      demands: dataset.demands.filter(d => {
+        if (d.status === 'DRAFT') {
+          return isOwnDemand(d);
+        }
+        if (receiving) return true;
+        return (!d.targetProviderId || d.targetProviderId === user.email) || (d.auctionId && visibleOfferIds.has((dataset.offers ?? []).find(o => o.demandId === d.id)?.id));
+      }).map(d => ({
+        ...d,
+        isOwner: isOwnDemand(d),
+        ownerId: datasetModel.ownerId(d.id),
+        coveredT: dataset.bookings.filter(b => b.demandId === d.id && b.status === 'confirmed').reduce((sum, b) => sum + b.tonnesT, 0)
+      })),
       supportRequests: userSupportRequests.filter(s => mine(s.id)).map(request => {
         const ticket = ticketStatuses.get(request.id);
         return { ...request, status: ticket?.status ?? 'open', updatedAt: ticket?.updatedAt ?? request.submittedAt,

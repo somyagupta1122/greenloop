@@ -1,0 +1,1 @@
+window.FRAME_PAIRS=[["frames/ch00_a.webp","frames/ch00_b.webp"],["frames/ch01_a.webp","frames/ch01_b.webp"],["frames/ch02_a.webp","frames/ch02_b.webp"],["frames/ch03_a.webp","frames/ch03_b.webp"],["frames/ch04_a.webp","frames/ch04_b.webp"],["frames/ch05_a.webp","frames/ch05_b.webp"],["frames/ch06_a.webp","frames/ch06_b.webp"],["frames/ch07_a.webp","frames/ch07_b.webp"]];

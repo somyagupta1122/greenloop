@@ -125,7 +125,7 @@ test('auction award lets the winning receiver propose destination and slot befor
     const slot = (await action(receiver, 'addCapacityAction', { receiverId, date: slotDate, materialType: 'concrete', capacityT: 10 })).result;
     const startsAt = new Date(Date.now() + 1500).toISOString();
     const endsAt = new Date(Date.now() + 300000).toISOString();
-    const created = await provider('/auctions', 'POST', { materialId: material.id, quantityT: 5, startsAt, endsAt, minimumIncrement: 100, reservePrice: null }, 201);
+    const created = await provider('/auctions', 'POST', { materialId: material.id, quantityT: 5, startsAt, endsAt, minimumIncrement: 100, reservePrice: null, participationFee: 49 }, 201);
     const auctionId = created.auction.id;
     await waitFor(() => provider('/monetization/me'), value => value.attempts.some(item => item.targetId === auctionId && item.status === 'paid'));
     await waitFor(() => receiver('/auctions'), value => value.auctions.some(item => item.id === auctionId && item.status === 'open'));

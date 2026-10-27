@@ -29,3 +29,4 @@ dist-ssr
 !.env.example
 # Private backend database, uploads, and development mail
 server/data/
+/greenloop/

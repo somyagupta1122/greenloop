@@ -7,8 +7,7 @@ import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { generateOrderInvoice, type OrderInvoiceData } from "@/lib/orderInvoice";
 import { useAuth } from "@/context/AuthContext.helpers";
 import { useNavigate } from "react-router";
-import { materialMediaFor } from "@/config/appMedia";
-import { materialMedia } from "@/components/greenloop/AppExploration.helpers";
+import { MaterialCoverImage } from "@/components/greenloop/MaterialCoverImage";
 import { materialTypeLabel } from "@/utils";
 
 interface ReceiverCheckoutModalProps {
@@ -38,7 +37,7 @@ export default function ReceiverCheckoutModal({
   onPaymentSuccess,
 }: ReceiverCheckoutModalProps) {
   const { dataset, createPaymentAttemptAction, directOrderMaterialAction } = useGreenLoopStore();
-  const { user } = useAuth();
+  const { user, setActiveWorkspace } = useAuth();
   const navigate = useNavigate();
 
   // Material & listing resolution
@@ -79,6 +78,7 @@ export default function ReceiverCheckoutModal({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [txReference, setTxReference] = useState(existingPayment?.providerReference || "");
+  const [approving, setApproving] = useState(false);
 
   const pollingRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -94,9 +94,6 @@ export default function ReceiverCheckoutModal({
   const projectLocation = project ? `${project.name}, ${project.location}` : listing?.projectLocation || "Project 1, Delhi";
   const materialTitle = material?.name || (material?.type ? materialTypeLabel(material.type) : "Recovered Material");
   const gradeBadge = `Grade ${material?.grade || listing?.grade || "A"}`;
-
-  const mediaList = material ? materialMedia(material) : [];
-  const materialImage = mediaList[0]?.src || materialMediaFor(material?.type || "concrete").src;
 
   // Stop polling helper
   const stopPolling = useCallback(() => {
@@ -114,6 +111,10 @@ export default function ReceiverCheckoutModal({
     setErrorMessage("");
 
     try {
+      if (user && user.activeWorkspace !== "receiver" && user.workspaces?.includes("receiver")) {
+        await setActiveWorkspace("receiver");
+      }
+
       let bookingToPay = activeBooking || initialBooking;
 
       // If direct order mode without booking, reserve material first
@@ -196,6 +197,8 @@ export default function ReceiverCheckoutModal({
     }
   }, [
     isOpen,
+    user,
+    setActiveWorkspace,
     activeBooking,
     initialBooking,
     listing,
@@ -208,6 +211,45 @@ export default function ReceiverCheckoutModal({
     onPaymentSuccess,
     stopPolling,
   ]);
+
+  // Handle immediate approval for demo or manual trigger
+  const handleApprovePayment = useCallback(async () => {
+    if (!currentAttempt?.providerReference || approving) return;
+    setApproving(true);
+    try {
+      const res = await fetch(`/api/payments/session/${encodeURIComponent(currentAttempt.providerReference)}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        stopPolling();
+        setTxReference(data.session?.transactionReference || `UPI-GL-${Math.random().toString(36).slice(2, 9).toUpperCase()}`);
+        setCurrentAttempt((prev) => (prev ? { ...prev, paymentStatus: "paid" } : null));
+        setStep("success");
+        const bId = activeBooking?.id || initialBooking?.id;
+        if (onPaymentSuccess && bId) {
+          onPaymentSuccess({ ...(currentAttempt as BookingPayment), paymentStatus: "paid" }, bId);
+        }
+      } else {
+        throw new Error(data?.error || "Payment approval failed.");
+      }
+    } catch (err) {
+      console.error("Payment approval error:", err);
+      setErrorMessage(err instanceof Error ? err.message : "Approval failed.");
+    } finally {
+      setApproving(false);
+    }
+  }, [currentAttempt, approving, stopPolling, activeBooking, initialBooking, onPaymentSuccess]);
+
+  // Auto-accept demo payment after displaying QR code for 3.5s so user sees QR then gets accepted
+  useEffect(() => {
+    if (step !== "qr" || !currentAttempt?.providerReference) return;
+    const timer = setTimeout(() => {
+      void handleApprovePayment();
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [step, currentAttempt?.providerReference, handleApprovePayment]);
 
   // Effect to trigger session creation when modal opens
   useEffect(() => {
@@ -471,14 +513,32 @@ export default function ReceiverCheckoutModal({
                     </span>
                   </div>
 
-                  {/* Real-time sync indicator */}
-                  <div className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-emerald-50/70 py-2 px-3 text-xs text-emerald-900 border border-emerald-100/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  {/* Real-time sync & auto-approve indicator */}
+                  <div className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-emerald-50/70 py-2.5 px-3.5 text-xs text-emerald-900 border border-emerald-100/60 dark:bg-emerald-950/40 dark:text-emerald-300">
                     <span className="relative flex size-2.5">
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
                       <span className="relative inline-flex size-2.5 rounded-full bg-emerald-600" />
                     </span>
-                    <span className="font-medium">Waiting for approval on phone…</span>
+                    <span className="font-medium">
+                      {approving
+                        ? "Verifying payment with bank & securing escrow…"
+                        : "Waiting for approval on phone · Auto-accepting demo…"}
+                    </span>
                   </div>
+
+                  {/* Instant Approve Button */}
+                  <button
+                    type="button"
+                    id="approve-payment-demo-btn"
+                    onClick={handleApprovePayment}
+                    disabled={approving}
+                    className="mt-3.5 w-full rounded-xl bg-[#164b2d] hover:bg-[#123e25] text-white py-2.5 px-4 font-bold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-60 dark:bg-[#1e5836] dark:hover:bg-[#266e44]"
+                  >
+                    <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>{approving ? "Securing Escrow…" : "Approve Payment & Lock Escrow (Instant)"}</span>
+                  </button>
                 </div>
 
                 {/* Direct Desktop Test Link */}
@@ -527,11 +587,14 @@ export default function ReceiverCheckoutModal({
 
                   {/* Material item */}
                   <div className="mt-4 flex items-center gap-3.5">
-                    <img
-                      src={materialImage}
-                      alt={materialTitle}
-                      className="size-16 sm:size-18 rounded-xl object-cover border border-gray-100 dark:border-steel-800 shrink-0 shadow-2xs"
-                    />
+                    <div className="size-16 sm:size-18 rounded-xl overflow-hidden border border-gray-100 dark:border-steel-800 shrink-0 shadow-2xs">
+                      <MaterialCoverImage
+                        material={material ?? listing}
+                        compact
+                        alt={materialTitle}
+                        className="size-full object-cover"
+                      />
+                    </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <p className="font-archivo text-sm sm:text-base font-bold text-gray-900 dark:text-white truncate">
