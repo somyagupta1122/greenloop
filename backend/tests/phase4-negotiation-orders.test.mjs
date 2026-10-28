@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { createBackend } from './databaseHarness.mjs';
 import { acceptedOffersAwaitingBooking } from '../../shared/domain/orders.ts';
+import { DatabaseSync } from 'node:sqlite';
 
 test('Phase 4: bilateral negotiation, final terms versioning, over-allocation prevention, and holding state', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'greenloop-phase4-test-'));
@@ -168,6 +169,46 @@ test('Phase 4: bilateral negotiation, final terms versioning, over-allocation pr
     assert.equal(secondBooking.tonnesT, 5);
     assert.equal(secondBooking.agreedPricePerT, 950);
     assert.equal(secondBooking.agreementVersionId, termsWithSlot.id);
+
+    // Legacy requests without a saved location can still be completed using
+    // the destination supplied in Final Terms.
+    const fallbackMaterial = (await action(provider, 'addMaterialAction', {
+      projectId: project.id,
+      type: 'brick',
+      quantityT: 1,
+      quantityRangeT: [1, 1],
+      condition: 'good',
+      grade: 'A',
+      confidence: 1,
+      evidence: [],
+    })).result;
+    const fallbackDemand = (await action(receiver, 'addDemandAction', {
+      materialType: 'brick',
+      requiredT: 1,
+      period: day(14),
+      location: 'Delhi',
+    })).result;
+    const fallbackOffer = (await action(provider, 'addOfferAction', {
+      passportId: fallbackMaterial.id,
+      demandId: fallbackDemand.id,
+      offeredQuantityT: 1,
+      pricePerT: 950,
+    })).dataset.offers.find(item => item.demandId === fallbackDemand.id);
+    const db = new DatabaseSync(join(directory, 'greenloop.sqlite'));
+    try {
+      const state = JSON.parse(db.prepare('SELECT document FROM state WHERE id=1').get().document);
+      delete state.demands.find(item => item.id === fallbackDemand.id).location;
+      db.prepare('UPDATE state SET document=? WHERE id=1').run(JSON.stringify(state));
+    } finally {
+      db.close();
+    }
+    const fallbackTerms = (await action(provider, 'proposeFinalTermsAction', fallbackOffer.id, {
+      quantityT: 1,
+      pricePerT: 950,
+      destination: 'Delhi',
+      slotId: 'unscheduled',
+    })).result;
+    assert.equal(fallbackTerms.destination, 'Delhi');
 
     // 11. Over-allocation prevention: material inventory is now fully exhausted (5t + 5t = 10t out of 10t)
     const demand3 = (await action(receiver, 'addDemandAction', { materialType: 'brick', requiredT: 2, period: day(14), location: 'Delhi' })).result;

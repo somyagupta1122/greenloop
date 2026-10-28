@@ -85,6 +85,7 @@ export default function NegotiationPage() {
   const [isSubmittingOffer, setIsSubmittingOffer] = useState(false);
   const [offerQuantity, setOfferQuantity] = useState<number>(10);
   const [offerPrice, setOfferPrice] = useState<number>(4900);
+  const [offerDestination, setOfferDestination] = useState("");
   const [offerDeliveryCharges, setOfferDeliveryCharges] = useState<number>(20000);
   const [offerSlotOption, setOfferSlotOption] = useState<string>("unscheduled");
   const [offerCustomDate, setOfferCustomDate] = useState<string>("");
@@ -192,8 +193,14 @@ export default function NegotiationPage() {
   // Open modal with prefilled data
   const openCreateOrCounterModal = (mode: "create" | "counter") => {
     setOfferModalMode(mode);
-    setOfferQuantity(proposal ? proposal.quantityT : (offer.offeredQuantityT || Math.min(demand.requiredT, maxAvailableQuantityT)));
+    setOfferQuantity(Math.min(proposal?.quantityT ?? offer.offeredQuantityT ?? demand.requiredT, maxAvailableQuantityT));
     setOfferPrice(proposal ? proposal.pricePerT : (material.pricePerT && material.pricePerT > 0 ? material.pricePerT : 4900));
+    setOfferDestination(
+      demand.location.trim()
+      || dataset.receivers.find((receiver) => receiver.id === demand.receiverId)?.location
+      || project?.location
+      || "",
+    );
     setOfferDeliveryCharges(20000);
     if (proposal?.slotId) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(proposal.slotId)) {
@@ -227,7 +234,19 @@ export default function NegotiationPage() {
   const handleFormalOfferSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (isSubmittingOffer) return;
-    if (!(offerQuantity > 0) || !(offerPrice > 0) || !demand.location) return;
+    const destination = demand.location.trim() || offerDestination.trim();
+    if (!Number.isFinite(offerQuantity) || offerQuantity <= 0 || offerQuantity > maxAvailableQuantityT) {
+      setNotice({ text: `Enter a quantity above zero and no more than ${maxAvailableQuantityT.toFixed(1)} t available.`, type: "error" });
+      return;
+    }
+    if (!Number.isFinite(offerPrice) || offerPrice <= 0) {
+      setNotice({ text: "Enter a price greater than zero.", type: "error" });
+      return;
+    }
+    if (!destination) {
+      setNotice({ text: "Enter a delivery destination to create the formal offer.", type: "error" });
+      return;
+    }
 
     const finalSlot = offerSlotOption === "custom" ? (offerCustomDate || "unscheduled") : (offerSlotOption || "unscheduled");
 
@@ -236,7 +255,7 @@ export default function NegotiationPage() {
       const ok = await proposeFinalTermsAction(offerId, {
         quantityT: offerQuantity,
         pricePerT: offerPrice,
-        destination: demand.location,
+        destination,
         slotId: finalSlot,
       });
 
@@ -256,7 +275,11 @@ export default function NegotiationPage() {
           type: "success",
         });
         setShowOfferModal(false);
+      } else {
+        setNotice({ text: "The formal offer could not be submitted. Review the error message and try again.", type: "error" });
       }
+    } catch (error) {
+      setNotice({ text: error instanceof Error ? error.message : "The formal offer could not be submitted.", type: "error" });
     } finally {
       setIsSubmittingOffer(false);
     }
@@ -1429,6 +1452,22 @@ export default function NegotiationPage() {
           </div>
 
           <form onSubmit={handleFormalOfferSubmit} className="mt-4 space-y-4 text-xs">
+            {!demand.location.trim() && (
+              <div>
+                <label className="mb-1 block font-semibold text-steel-700 dark:text-gray-300">
+                  Delivery Destination
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={250}
+                  value={offerDestination}
+                  onChange={(event) => setOfferDestination(event.target.value)}
+                  placeholder="Enter delivery destination"
+                  className="w-full rounded-xl border border-steel-300 bg-white px-3 py-2 font-medium text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
+                />
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <label className="block font-semibold text-steel-700 dark:text-gray-300 mb-1">

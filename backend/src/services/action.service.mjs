@@ -663,7 +663,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             const pricePerT = number(terms.pricePerT, 'price per tonne', true);
             requireThat(pricePerT > 0, 'Final Terms require a price greater than zero.');
             const destination = text(terms.destination, 'destination', 250);
-            if (!offer.auctionId) requireThat(destination === demand.location, 'The final destination must match the receiver request.', 409);
+            if (!offer.auctionId && demand.location?.trim()) requireThat(destination === demand.location, 'The final destination must match the receiver request.', 409);
 
             let slotId = typeof terms.slotId === 'string' ? terms.slotId.trim() : '';
             if (slotId && slotId !== 'unscheduled') {
