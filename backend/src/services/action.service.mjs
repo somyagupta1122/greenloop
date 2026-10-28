@@ -92,7 +92,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           const item = dataset.offers.find(candidate => candidate.id === text(offerId, 'offer ID', 250));
           requireThat(item, 'Offer not found.', 404);
           requireThat(!item.archivedAt, 'This offer is archived.', 409);
-          auctionService?.assertOfferDeadline(item.id);
+          if (action !== 'sendNegotiationMessageAction' || item.status !== 'accepted') auctionService?.assertOfferDeadline(item.id);
           const demand = dataset.demands.find(candidate => candidate.id === item.demandId);
           const material = dataset.materials.find(candidate => candidate.id === item.passportId);
           requireThat(demand && material && !demand.archivedAt && !material.archivedAt && demand.status !== 'CANCELLED', 'The offer is no longer available.', 409);
@@ -664,18 +664,22 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             requireThat(!dataset.bookings.some(b => b.offerId === item.id && b.status !== 'cancelled'), 'An order has already been created for this offer.', 409);
             const demand = dataset.demands.find(d => d.id === item.demandId);
             const material = dataset.materials.find(m => m.id === item.passportId);
-            requireThat(demand && material && !demand.archivedAt && !material.archivedAt && demand.status !== 'CANCELLED', 'The demand or material is no longer active.', 409);
+            requireThat(demand && material && !demand.archivedAt && !material.archivedAt && !['DRAFT', 'PAUSED', 'CANCELLED'].includes(demand.status), 'The demand or material is no longer active.', 409);
             const committedMaterialT = dataset.bookings.filter(b => b.materialId === material.id && b.status !== 'cancelled').reduce((sum, b) => sum + b.tonnesT, 0) + (auctionService?.reservedT(material.id, item.auctionId) ?? 0);
             const committedDemandT = dataset.bookings.filter(b => b.demandId === demand.id && b.status !== 'cancelled').reduce((sum, b) => sum + b.tonnesT, 0);
             requireThat(item.offeredQuantityT <= material.quantityT - committedMaterialT, 'Offer exceeds available material inventory.', 409);
             requireThat(item.offeredQuantityT <= demand.requiredT - committedDemandT, 'Offer exceeds remaining request quantity.', 409);
-            const receivingSlotId = args[1] ? text(args[1], 'receiving slot ID', 250) : undefined;
+            const requestedSlotId = args[1] ? text(args[1], 'receiving slot ID', 250) : undefined;
             const receiverSlots = dataset.slots.filter(s => s.receiverId === demand.receiverId && s.materialType === material.type);
+            let receivingSlotId = requestedSlotId;
             if (receivingSlotId || receiverSlots.length > 0) {
               const eligibleSlots = receiverSlots.filter(s => s.date >= new Date().toISOString().slice(0, 10) && slotMatchesDemandPeriod(s, demand.period) && (!material.availableFrom || s.date >= material.availableFrom) && (!receivingSlotId || s.id === receivingSlotId));
               requireThat(eligibleSlots.length > 0, 'Receiving slots for this material are expired or outside the demand period.', 409);
-              const hasCapacity = eligibleSlots.some(s => availableT(s, dataset.bookings) >= item.offeredQuantityT);
-              requireThat(hasCapacity, 'Receiving capacity is insufficient for this quantity.', 409);
+              const capableSlots = eligibleSlots.filter(s => availableT(s, dataset.bookings) >= item.offeredQuantityT);
+              requireThat(capableSlots.length > 0, 'Receiving capacity is insufficient for this quantity.', 409);
+              if (!receivingSlotId) {
+                receivingSlotId = capableSlots.sort((a, b) => a.date.localeCompare(b.date))[0]?.id;
+              }
             }
             result = engine.acceptOfferAction(item.id, receivingSlotId);
             requireThat(result, 'This offer could not be accepted.', 409);
@@ -688,7 +692,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           }
           case 'sendNegotiationMessageAction': {
             const { offer, demand, material, participantRole } = negotiationContext(args[0]);
-            requireThat(offer.status === 'pending', 'This negotiation is closed.', 409);
+            requireThat(['pending', 'accepted'].includes(offer.status) && !offer.archivedAt && demand.status !== 'CANCELLED', 'This conversation is closed.', 409);
             const body = text(args[1], 'message', 4000);
             const at = new Date().toISOString();
             const senderName = user.name || user.organization || user.email;
