@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { requireThat, text } from '../validation.mjs';
 
-export function createUploadService({ uploadModel, datasetService }) {
+export function createUploadService({ uploadModel, datasetService, datasetModel }) {
   return {
     create(user, input) {
       const name = text(input.name, 'filename', 250);
@@ -24,9 +24,20 @@ export function createUploadService({ uploadModel, datasetService }) {
     get(user, id) {
       const upload = uploadModel.findById(id);
       requireThat(upload, 'File not found.', 404);
-      const dataset = datasetService.getVisibleDataset(user);
+      if (upload.user_id === user.id) return upload;
       const ref = `/api/uploads/${upload.id}`;
-      requireThat(upload.user_id === user.id || [...dataset.materials, ...(dataset.providerListings ?? []), ...dataset.verifications].some(item => (item.evidence ?? []).some(evidence => evidence.ref === ref)), 'You do not have access to this file.', 403);
+      if (datasetModel?.load) {
+        const full = datasetModel.load();
+        const onActiveMaterial = (full.materials ?? []).some(
+          m => !m.archivedAt && m.listingStatus !== 'archived' && (m.evidence ?? []).some(e => e.ref === ref)
+        );
+        if (onActiveMaterial) return upload;
+      }
+      const dataset = datasetService.getVisibleDataset(user);
+      const isVisible = [...(dataset.materials ?? []), ...(dataset.providerListings ?? []), ...(dataset.verifications ?? [])].some(
+        item => (item.evidence ?? []).some(evidence => evidence.ref === ref)
+      );
+      requireThat(isVisible, 'You do not have access to this file.', 403);
       return upload;
     },
   };

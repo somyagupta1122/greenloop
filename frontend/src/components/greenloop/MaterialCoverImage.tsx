@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import type { MaterialPassport, Evidence } from "@shared/domain/types";
 import { materialTypeLabel } from "@/utils";
 import { cn } from "@/utils";
@@ -19,6 +19,7 @@ export function getMaterialCoverImage(
         name?: string;
         coverImage?: string;
         image?: string;
+        photoUrl?: string;
       }
     | null
 ): string | null {
@@ -26,7 +27,7 @@ export function getMaterialCoverImage(
 
   const evidence = (material as { evidence?: Evidence[] }).evidence;
   if (Array.isArray(evidence) && evidence.length > 0) {
-    // 1. Look for explicit site-photo with valid ref
+    // 1. Look for explicit site-photo or photo with valid ref
     const photo = evidence.find(
       (e) =>
         e &&
@@ -38,22 +39,36 @@ export function getMaterialCoverImage(
       return photo.ref.trim();
     }
 
-    // 2. Look for any evidence ref that points to an image
+    // 2. Look for evidence explicitly recognized as image by extension, data URL, or label
     const imgEvidence = evidence.find(
       (e) =>
         e &&
         typeof e.ref === "string" &&
         e.ref.trim().length > 0 &&
-        (e.ref.startsWith("data:image/") ||
-          e.ref.startsWith("/api/uploads/") ||
+        ((e.label && /\.(jpe?g|png|webp|gif|svg)$/i.test(e.label)) ||
+          e.ref.startsWith("data:image/") ||
           /\.(jpe?g|png|webp|gif|svg)($|\?)/i.test(e.ref))
     );
     if (imgEvidence?.ref && imgEvidence.ref.trim().length > 0) {
       return imgEvidence.ref.trim();
     }
+
+    // 3. Look for any /api/uploads/ reference that is not a PDF or survey-sheet
+    const genericUpload = evidence.find(
+      (e) =>
+        e &&
+        typeof e.ref === "string" &&
+        e.ref.trim().length > 0 &&
+        e.ref.startsWith("/api/uploads/") &&
+        e.kind !== "survey-sheet" &&
+        (!e.label || !/\.pdf$/i.test(e.label))
+    );
+    if (genericUpload?.ref && genericUpload.ref.trim().length > 0) {
+      return genericUpload.ref.trim();
+    }
   }
 
-  // 3. Check direct properties if present
+  // 4. Check direct properties if present
   const direct =
     (material as { coverImage?: string }).coverImage ||
     (material as { image?: string }).image ||
@@ -184,6 +199,10 @@ export function MaterialCoverImage({
 }: MaterialCoverImageProps) {
   const [hasError, setHasError] = useState(false);
   const coverUrl = getMaterialCoverImage(material);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [coverUrl]);
   const matType =
     (material as { type?: string })?.type ||
     (material as { materialType?: string })?.materialType;

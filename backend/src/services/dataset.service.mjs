@@ -8,18 +8,27 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
     const mine = id => datasetModel.ownerId(id) === user.id;
     const receiving = user.activeWorkspace === 'receiver';
     const bookings = dataset.bookings.filter(b => receiving ? mine(b.receiverId) : mine(b.materialId));
-    const offers = (dataset.offers ?? []).filter(o => receiving ? o.status !== 'draft' && mine(dataset.demands.find(d => d.id === o.demandId)?.receiverId) : o.providerId === user.email).map(offer => receiving && offer.status !== 'accepted' ? { ...offer, providerId: 'Provider' } : offer);
+    const isOwnDemand = d => Boolean(d && (mine(d.id) || mine(d.receiverId) || (user.receiverId && d.receiverId === user.receiverId)));
+    const isOwnMaterial = m => Boolean(m && (mine(m.id) || mine(m.projectId)));
+    const isProviderForOffer = o => Boolean((user.email && o.providerId === user.email) || mine(o.passportId) || dataset.materials.some(m => m.id === o.passportId && isOwnMaterial(m)));
+    const offers = (dataset.offers ?? []).filter(o => {
+      const demand = dataset.demands.find(d => d.id === o.demandId);
+      if (receiving) {
+        return o.status !== 'draft' && isOwnDemand(demand);
+      }
+      return isProviderForOffer(o);
+    }).map(offer => receiving && offer.status !== 'accepted' ? { ...offer, providerId: 'Provider' } : offer);
     const visibleOfferIds = new Set(offers.map(offer => offer.id));
     for (const offer of dataset.offers ?? []) {
       if (offer.status === 'draft') continue;
       const demand = dataset.demands.find(item => item.id === offer.demandId);
-      const providerUserId = datasetModel.ownerId(offer.passportId);
-      const receiverUserId = demand && datasetModel.ownerId(demand.receiverId);
-      if (providerUserId && receiverUserId && providerUserId !== receiverUserId) {
+      const material = dataset.materials.find(item => item.id === offer.passportId);
+      const providerUserId = datasetModel.ownerId(offer.passportId) || (material && datasetModel.ownerId(material.projectId)) || (user.email && offer.providerId === user.email ? user.id : null);
+      const receiverUserId = demand && (datasetModel.ownerId(demand.receiverId) || datasetModel.ownerId(demand.id) || (user.receiverId && demand.receiverId === user.receiverId ? user.id : null));
+      if (providerUserId && receiverUserId) {
         negotiationModel.ensure(offer.id, providerUserId, receiverUserId, offer.createdAt);
       }
     }
-    const isOwnDemand = d => mine(d.id) || mine(d.receiverId) || Boolean(user.receiverId && d.receiverId === user.receiverId);
     const materials = dataset.materials.filter(m => (!receiving && mine(m.id)) || bookings.some(b => b.materialId === m.id) || offers.some(o => o.passportId === m.id));
     const subjects = new Set([...materials, ...bookings, ...offers, ...dataset.projects.filter(p => mine(p.id)), ...dataset.receivers.filter(r => mine(r.id)), ...dataset.demands.filter(d => isOwnDemand(d) || (!receiving && d.targetProviderId === user.email))].map(x => x.id));
     const slots = dataset.slots.filter(s => receiving || s.date >= new Date().toISOString().slice(0, 10) || bookings.some(b => b.slotId === s.id)).map(s => ({ ...s, reservedT: dataset.bookings.filter(b => b.slotId === s.id && b.status === 'confirmed' && !bookings.some(ownBooking => ownBooking.id === b.id)).reduce((total, b) => total + b.tonnesT, 0) }));
@@ -80,6 +89,9 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
         ...(material.pricePerT !== undefined ? { pricePerT: material.pricePerT } : {}),
         ...(material.availableFrom ? { availableFrom: material.availableFrom } : {}),
         ...(material.geo || project.geo ? { geo: material.geo ?? project.geo } : {}),
+        ...(material.image ? { image: material.image } : {}),
+        ...(material.coverImage ? { coverImage: material.coverImage } : {}),
+        ...(material.photoUrl ? { photoUrl: material.photoUrl } : {}),
         allowNegotiation: material.allowNegotiation !== false,
         isQuickPublished: Boolean(material.isQuickPublished),
       }];
@@ -87,6 +99,27 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
     const userSupportRequests = (dataset.supportRequests ?? []).filter(item => item.email === user.email);
     supportModel.ensureRequests(userSupportRequests);
     const ticketStatuses = supportModel.publicStatuses(userSupportRequests.map(item => item.id));
+    for (const offer of offers) {
+      const material = dataset.materials.find(m => m.id === offer.passportId);
+      if (material && (material.allowNegotiation === false || material.isQuickPublished) && !negotiationModel.currentProposal(offer.id)) {
+        const demand = dataset.demands.find(d => d.id === offer.demandId);
+        const at = offer.createdAt || new Date().toISOString();
+        const providerUserId = datasetModel.ownerId(material.id) || (material && datasetModel.ownerId(material.projectId)) || user.id;
+        const receiverUserId = demand ? (datasetModel.ownerId(demand.receiverId) || datasetModel.ownerId(demand.id)) : user.id;
+        if (providerUserId && receiverUserId) {
+          negotiationModel.ensure(offer.id, providerUserId, receiverUserId, at);
+        }
+        negotiationModel.createProposal({
+          offerId: offer.id,
+          proposedBy: 'provider',
+          quantityT: offer.offeredQuantityT || demand?.requiredT || material.quantityT,
+          pricePerT: offer.agreedPricePerT ?? offer.pricePerT ?? (material.pricePerT || 0),
+          destination: demand?.location || 'Receiving facility',
+          slotId: 'unscheduled',
+          createdAt: at,
+        });
+      }
+    }
     return { ...dataset, providerListings, transactionContacts, negotiations: negotiationModel.listForUser(user.id, offers), readEventIds: user.readEventIds ?? [], projects: dataset.projects.filter(p => mine(p.id) || materials.some(m => m.projectId === p.id)).map(p => ({ ...p, isOwner: mine(p.id), ownerId: datasetModel.ownerId(p.id) })), materials, slots, bookings,
       allocations: dataset.allocations.filter(a => bookings.some(b => b.allocationId === a.id)), offers,
       verifications: dataset.verifications.filter(v => bookings.some(b => b.id === v.bookingId)),

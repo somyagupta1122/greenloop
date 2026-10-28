@@ -52,6 +52,7 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
   };
   const value: GreenLoopStoreValue = {
     dataset: user ? dataset : empty(),
+    error,
     markNotificationsReadAction: eventIds => run("markNotificationsReadAction", [eventIds], []),
     requestCapacityAction: input => run("requestCapacityAction", [input], false),
     cancelBookingAction: input => run("cancelBookingAction", [input], false),
