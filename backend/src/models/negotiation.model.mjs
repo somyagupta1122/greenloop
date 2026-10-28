@@ -24,12 +24,24 @@ const proposalFromRow = row => ({
 });
 
 export function createNegotiationModel(db) {
-  const messagesFor = offerId => db.prepare('SELECT * FROM negotiation_messages WHERE offer_id=? ORDER BY created_at, id').all(offerId).map(messageFromRow);
+  const messagesFor = (offerId, participantIds) => db.prepare('SELECT * FROM negotiation_messages WHERE offer_id=? ORDER BY created_at, id').all(offerId)
+    .filter(row => !participantIds || participantIds.has(row.sender_user_id))
+    .map(messageFromRow);
   const proposalsFor = offerId => db.prepare('SELECT * FROM final_terms_proposals WHERE offer_id=? ORDER BY version').all(offerId).map(proposalFromRow);
 
   return {
     ensure(offerId, providerUserId, receiverUserId, createdAt) {
-      db.prepare('INSERT OR IGNORE INTO negotiations VALUES (?, ?, ?, ?)').run(offerId, providerUserId, receiverUserId, createdAt);
+      // A conversation belongs to the offer's current owners. Older rows can
+      // carry stale participant IDs after data imports/restores; an ignored
+      // INSERT would then hide the whole thread from both parties' inboxes.
+      db.prepare(`INSERT INTO negotiations (offer_id, provider_user_id, receiver_user_id, created_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(offer_id) DO UPDATE SET
+          provider_user_id=excluded.provider_user_id,
+          receiver_user_id=excluded.receiver_user_id
+        WHERE negotiations.provider_user_id != excluded.provider_user_id
+          OR negotiations.receiver_user_id != excluded.receiver_user_id`)
+        .run(offerId, providerUserId, receiverUserId, createdAt);
     },
     participant(offerId, userId) {
       return db.prepare('SELECT * FROM negotiations WHERE offer_id=? AND (provider_user_id=? OR receiver_user_id=?)').get(offerId, userId, userId);
@@ -72,8 +84,8 @@ export function createNegotiationModel(db) {
     },
     listForUser(userId, offers) {
       const permittedIds = new Map(offers.map(offer => [offer.id, offer.status]));
-      const rows = db.prepare('SELECT offer_id FROM negotiations WHERE provider_user_id=? OR receiver_user_id=?').all(userId, userId);
-      return rows.flatMap(({ offer_id: offerId }) => {
+      const rows = db.prepare('SELECT * FROM negotiations WHERE provider_user_id=? OR receiver_user_id=?').all(userId, userId);
+      return rows.flatMap(({ offer_id: offerId, provider_user_id: providerUserId, receiver_user_id: receiverUserId }) => {
         const offerStatus = permittedIds.get(offerId);
         if (!offerStatus) return [];
         const proposals = proposalsFor(offerId);
@@ -82,7 +94,7 @@ export function createNegotiationModel(db) {
           : offerStatus === 'withdrawn' ? 'withdrawn'
             : offerStatus === 'accepted' ? 'confirmed'
               : current?.status ?? 'negotiating';
-        return [{ offerId, status, messages: messagesFor(offerId), proposals }];
+        return [{ offerId, status, messages: messagesFor(offerId, new Set([providerUserId, receiverUserId])), proposals }];
       });
     },
   };

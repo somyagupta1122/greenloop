@@ -12,6 +12,7 @@ export async function embeddedDatabase() {
   await database.exec(readFileSync(new URL('../../supabase/migrations/004_negotiations_and_payments.sql', import.meta.url), 'utf8'));
   await database.exec(readFileSync(new URL('../../supabase/migrations/005_material_listing_status.sql', import.meta.url), 'utf8'));
   await database.exec(readFileSync(new URL('../../supabase/migrations/006_material_passport_verification.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/007_provider_intelligence.sql', import.meta.url), 'utf8'));
   // PGlite has one embedded connection. A lease serializes transactions, while
   // production pg pools use PostgreSQL's cross-process advisory transaction lock.
   let queue = Promise.resolve();

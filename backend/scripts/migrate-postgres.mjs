@@ -23,6 +23,9 @@ try {
   if (!(await client.query('SELECT 1 FROM greenloop.schema_migrations WHERE version=6')).rowCount) {
     await client.query(readFileSync(fileURLToPath(new URL('../../supabase/migrations/006_material_passport_verification.sql', import.meta.url)), 'utf8'));
   }
+  if (!(await client.query('SELECT 1 FROM greenloop.schema_migrations WHERE version=7')).rowCount) {
+    await client.query(readFileSync(fileURLToPath(new URL('../../supabase/migrations/007_provider_intelligence.sql', import.meta.url)), 'utf8'));
+  }
   if ((await client.query("SELECT to_regclass('storage.buckets') AS name")).rows[0].name) {
     await client.query(readFileSync(fileURLToPath(new URL('../../supabase/migrations/002_private_evidence_bucket.sql', import.meta.url)), 'utf8'));
   }

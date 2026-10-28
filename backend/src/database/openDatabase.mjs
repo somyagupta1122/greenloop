@@ -30,6 +30,14 @@ export function openDatabase(dataDir) {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS negotiation_messages_offer_time ON negotiation_messages(offer_id, created_at, id);
+    CREATE TABLE IF NOT EXISTS provider_assistant_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      state TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS provider_assistant_sessions_user_time ON provider_assistant_sessions(user_id, updated_at DESC);
     CREATE TABLE IF NOT EXISTS final_terms_proposals (
       id TEXT PRIMARY KEY,
       offer_id TEXT NOT NULL REFERENCES negotiations(offer_id),
