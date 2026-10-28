@@ -59,7 +59,7 @@ export function openPostgres(options = {}) {
         await client.query("SET LOCAL statement_timeout = '30s'");
         await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [LOCK_KEY]);
         const before = await readTables(client);
-        const current = { snapshot: hydrate(before) };
+        const current = { snapshot: hydrate(before), client };
         return await context.run(current, async () => {
           const result = await operation();
           for (const upload of current.snapshot.uploads.filter(row => row.content)) {
@@ -81,6 +81,22 @@ export function openPostgres(options = {}) {
       } finally { client.release(); }
     },
     readUpload: upload => storage.get(upload.storage_path),
+    async featureQuery(sql, params = []) {
+      // Reuse the request transaction's connection when one is active (PGlite
+      // has a single connection). An external caller still gets its own lease.
+      const active = context.getStore()?.client;
+      if (active) {
+        const result = await active.query(sql, params);
+        return result.rows ?? [];
+      }
+      const client = await pool.connect();
+      try {
+        const result = await client.query(sql, params);
+        return result.rows ?? [];
+      } finally {
+        client.release();
+      }
+    },
     close: () => pool.end(),
   };
 }

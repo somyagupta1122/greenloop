@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { createBackend } from './databaseHarness.mjs';
 
 test('provider and receiver share private chat before and after acceptance without changing terms', async () => {
@@ -81,6 +82,64 @@ test('provider and receiver share private chat before and after acceptance witho
       await action(request, 'sendNegotiationMessageAction', [secondOffer.id, 'Closed message'], 409);
       assert.equal((await request('/dataset')).dataset.negotiations.find(item => item.offerId === secondOffer.id).messages.length, 1);
     }
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    assert.equal(dirname(resolve(directory)), resolve(tmpdir()));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('stale negotiation participants are repaired from the offer owners', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'greenloop-chat-repair-'));
+  const server = createBackend({ dataDir: directory });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const client = () => {
+    let cookie = '';
+    return async (path, method = 'GET', data, expected = 200) => {
+      const response = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json', 'X-GreenLoop-Client': 'web', Cookie: cookie }, body: data === undefined ? undefined : JSON.stringify(data) });
+      if (response.headers.get('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
+      const result = await response.json();
+      assert.equal(response.status, expected, JSON.stringify(result));
+      return result;
+    };
+  };
+  const provider = client(), receiver = client();
+  const action = (request, name, args) => request('/actions', 'POST', { action: name, args });
+  const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  const databasePath = join(directory, 'greenloop.sqlite');
+  try {
+    const providerUser = (await provider('/auth/register', 'POST', { email: 'repair-provider@example.com', password: 'password123' }, 201)).user;
+    await provider('/profile', 'PATCH', { workspaces: ['provider'], activeWorkspace: 'provider' });
+    const receiverUser = (await receiver('/auth/register', 'POST', { email: 'repair-receiver@example.com', password: 'password123' }, 201)).user;
+    const receiverId = (await receiver('/profile', 'PATCH', { workspaces: ['receiver'], activeWorkspace: 'receiver', location: 'Delhi' })).user.receiverId;
+    const project = (await action(provider, 'addProjectAction', [{ name: 'Repair site', location: 'Delhi', status: 'active' }])).result;
+    const material = (await action(provider, 'addMaterialAction', [{ projectId: project.id, type: 'brick', quantityT: 5, quantityRangeT: [5, 5], condition: 'good', grade: 'A', confidence: 1, evidence: [] }])).result;
+    const demand = (await action(receiver, 'addDemandAction', [{ receiverId, materialType: 'brick', requiredT: 5, period: day(7), location: 'Delhi' }])).result;
+    const offered = await action(provider, 'addOfferAction', [{ passportId: material.id, demandId: demand.id, offeredQuantityT: 5, pricePerT: 700 }]);
+    const offer = offered.dataset.offers.find(item => item.demandId === demand.id);
+
+    const stale = '00000000-0000-4000-8000-000000000000';
+    const db = new DatabaseSync(databasePath);
+    db.prepare('UPDATE negotiations SET provider_user_id=?, receiver_user_id=? WHERE offer_id=?').run(stale, stale, offer.id);
+    db.prepare('INSERT INTO negotiation_messages VALUES (?, ?, ?, ?, ?, ?, ?)').run('stale-message', offer.id, stale, 'receiver', 'Old participant', 'Should not leak', new Date().toISOString());
+    db.close();
+
+    const providerDataset = (await provider('/dataset')).dataset;
+    const repairedConversation = providerDataset.negotiations.find(item => item.offerId === offer.id);
+    assert.ok(repairedConversation, 'the repaired thread must appear for the provider');
+    assert.ok(!repairedConversation.messages.some(item => item.body === 'Should not leak'), 'messages from an old participant must not leak into the repaired thread');
+
+    const repaired = new DatabaseSync(databasePath);
+    const row = repaired.prepare('SELECT provider_user_id, receiver_user_id FROM negotiations WHERE offer_id=?').get(offer.id);
+    repaired.close();
+    assert.equal(row.provider_user_id, providerUser.id);
+    assert.equal(row.receiver_user_id, receiverUser.id);
+
+    await action(provider, 'sendNegotiationMessageAction', [offer.id, 'Repair verified']);
+    const receiverDataset = (await receiver('/dataset')).dataset;
+    const conversation = receiverDataset.negotiations.find(item => item.offerId === offer.id);
+    assert.equal(conversation.messages.at(-1).body, 'Repair verified');
   } finally {
     await new Promise(resolve => server.close(resolve));
     assert.equal(dirname(resolve(directory)), resolve(tmpdir()));

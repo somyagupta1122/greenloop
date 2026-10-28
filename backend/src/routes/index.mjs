@@ -7,8 +7,9 @@ import { adminRoutes } from './admin.routes.mjs';
 import { auctionsRoutes } from './auctions.routes.mjs';
 import { monetizationRoutes } from './monetization.routes.mjs';
 import { facilityResearchRoutes } from './facility-research.routes.mjs';
+import { providerIntelligenceRoutes } from './provider-intelligence.routes.mjs';
 
-export function createRoutes({ authController, datasetController, actionsController, uploadsController, paymentsController, adminController, auctionsController, monetizationController, facilityResearchController, requireAuth, systemController }) {
+export function createRoutes({ authController, datasetController, actionsController, uploadsController, paymentsController, adminController, auctionsController, monetizationController, facilityResearchController, providerIntelligenceController, requireAuth, systemController }) {
   return [
     { method: 'GET', path: '/api/health', middleware: [], controller: systemController.health },
     ...authRoutes(authController),
@@ -20,6 +21,7 @@ export function createRoutes({ authController, datasetController, actionsControl
     ...auctionsRoutes(auctionsController, requireAuth),
     ...monetizationRoutes(monetizationController, requireAuth),
     ...facilityResearchRoutes(facilityResearchController, requireAuth),
+    ...providerIntelligenceRoutes(providerIntelligenceController, requireAuth),
     { method: '*', path: '/api/*', middleware: [requireAuth], controller: () => false },
   ];
 }

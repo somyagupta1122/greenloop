@@ -14,6 +14,7 @@ import { createPaymentModel } from './models/payment.model.mjs';
 import { createAdminModel } from './models/admin.model.mjs';
 import { createSupportModel } from './models/support.model.mjs';
 import { createAuctionModel } from './models/auction.model.mjs';
+import { createProviderAssistantModel, createPostgresProviderAssistantModel } from './models/providerAssistant.model.mjs';
 import { requireAuthentication } from './middleware/auth.middleware.mjs';
 import { createSecurityMiddleware } from './middleware/security.middleware.mjs';
 import { createActionService } from './services/action.service.mjs';
@@ -38,6 +39,10 @@ import { createMonetizationController } from './controllers/monetization.control
 import { createFacilityResearchController } from './controllers/facility-research.controller.mjs';
 import { createFacilityResearchService } from './services/facility-research.service.mjs';
 import { createFacilityPublicResearchService } from './services/facility-public-research.service.mjs';
+import { createMarketPriceService } from './services/market-price.service.mjs';
+import { createProviderIntelligenceService } from './services/provider-intelligence.service.mjs';
+import { createProviderAssistantService } from './services/provider-assistant.service.mjs';
+import { createProviderIntelligenceController } from './controllers/provider-intelligence.controller.mjs';
 import { createRoutes } from './routes/index.mjs';
 import { openPostgres } from './database/postgres.mjs';
 import { bufferedResponse } from './controllers/bufferedResponse.mjs';
@@ -94,6 +99,9 @@ export function createBackend(options = {}) {
   const supportModel = createSupportModel(featureDb);
   const auctionModel = createAuctionModel(featureDb);
   const monetizationModel = createMonetizationModel(featureDb);
+  const providerAssistantModel = postgres
+    ? createPostgresProviderAssistantModel(postgres)
+    : createProviderAssistantModel(featureDb);
   datasetModel.initialize();
   if (!postgres) supportModel.ensureRequests(datasetModel.load().supportRequests);
 
@@ -105,6 +113,22 @@ export function createBackend(options = {}) {
   const auctionService = createAuctionService({ auctionModel, datasetModel, datasetService, userModel, adminModel, negotiationModel, monetizationService });
   const authService = createAuthService({ userModel, sessionModel, datasetModel, dataDir, production, adminModel });
   const actionService = createActionService({ datasetModel, datasetService, userModel, uploadModel, negotiationModel, paymentService, supportModel, auctionService });
+  // The HTTP layer already opens one PostgreSQL transaction per /api request
+  // (see the server handler below). Do not acquire the global advisory lock a
+  // second time here; the provider services run inside that request context.
+  const runFeature = operation => operation();
+  const providerIntelligenceService = createProviderIntelligenceService({
+    datasetModel,
+    actionService,
+    marketPriceService: options.marketPriceService ?? createMarketPriceService(),
+    run: runFeature,
+  });
+  const providerAssistantService = createProviderAssistantService({
+    sessionModel: providerAssistantModel,
+    datasetModel,
+    actionService,
+    run: runFeature,
+  });
   const uploadService = createUploadService({ uploadModel, datasetService });
   const requireAuth = requireAuthentication(authService);
   const authController = createAuthController(authService);
@@ -119,7 +143,8 @@ export function createBackend(options = {}) {
   const systemController = createSystemController();
   const facilityResearchService = options.facilityResearchService ?? Object.assign(
     createFacilityResearchService({ datasetModel }), createFacilityPublicResearchService({ datasetModel }));
-  const routes = createRoutes({ authController, datasetController, actionsController, uploadsController, paymentsController, adminController, auctionsController, monetizationController: createMonetizationController(monetizationService), facilityResearchController: createFacilityResearchController(facilityResearchService), requireAuth, systemController });
+  const providerIntelligenceController = createProviderIntelligenceController({ intelligenceService: providerIntelligenceService, assistantService: providerAssistantService });
+  const routes = createRoutes({ authController, datasetController, actionsController, uploadsController, paymentsController, adminController, auctionsController, monetizationController: createMonetizationController(monetizationService), facilityResearchController: createFacilityResearchController(facilityResearchService), providerIntelligenceController, requireAuth, systemController });
   const allowedOrigins = new Set(options.origins ?? (production ? [process.env.PUBLIC_ORIGIN] : [process.env.PUBLIC_ORIGIN ?? 'http://localhost:5173', 'http://localhost:3001', 'http://localhost:4173', 'http://localhost:5199']));
   const security = createSecurityMiddleware({ allowedOrigins });
 

@@ -36,27 +36,27 @@ const LayoutContent: React.FC = () => {
     <div className="relative min-h-screen bg-[#f6f5f0] text-[#26342b] transition-colors duration-300 dark:bg-[#101913] dark:text-[#f2f3ef] xl:flex">
       <div className="relative z-10 flex min-h-screen w-full xl:flex">
         <AppSidebar />
-      <Backdrop />
+        <Backdrop />
 
-      <div
-        className={cn(
-          "relative min-w-0 flex-1 transition-[margin] duration-300 ease-in-out",
-          isExpanded || isHovered ? "xl:ms-72.5" : "xl:ms-22.5",
-          isMobileOpen ? "ms-0" : "",
-        )}
-      >
-        <AppHeader overlay={hasOverlayHeader} lightOverlay={isMyOrders} />
-        <main
+        <div
           className={cn(
-            "greenloop-workspace mx-auto w-full",
-            isFullBleedPage
-              ? "max-w-none p-0"
-              : "max-w-app p-4 sm:p-card xl:p-section",
+            "relative min-w-0 flex-1 transition-[margin] duration-300 ease-in-out",
+            isExpanded || isHovered ? "xl:ms-72.5" : "xl:ms-22.5",
+            isMobileOpen ? "ms-0" : "",
           )}
         >
-          <Outlet />
-        </main>
-      </div>
+          <AppHeader overlay={hasOverlayHeader} lightOverlay={isMyOrders} />
+          <main
+            className={cn(
+              "greenloop-workspace mx-auto w-full",
+              isFullBleedPage
+                ? "max-w-none p-0"
+                : "max-w-app p-4 sm:p-card xl:p-section",
+            )}
+          >
+            <Outlet />
+          </main>
+        </div>
       </div>
       <FloatingAssistant />
     </div>

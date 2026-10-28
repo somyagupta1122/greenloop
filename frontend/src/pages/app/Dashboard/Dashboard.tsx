@@ -11,6 +11,7 @@ import StatusBadge from "@/components/greenloop/StatusBadge";
 import Badge from "@/components/ui/badge/Badge";
 import { ambientMedia, materialMediaFor, projectMediaFor } from "@/config/appMedia";
 import { useAuth } from "@/context/AuthContext.helpers";
+import ProviderIntelligenceSuite from "@/components/provider/ProviderIntelligenceSuite";
 import { slotLedger, computeMaterialLedger } from "@shared/domain/capacity";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
@@ -501,9 +502,12 @@ function ProviderDashboard() {
 
       <div className="mb-6 flex gap-1 rounded-2xl border border-[#e4e0d6] bg-[#f9f8f4] p-1.5 shadow-xs dark:border-steel-800 dark:bg-[#111e16] sm:w-max">
         <button type="button" onClick={() => setActiveTab("overview")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "overview" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Overview</button>
+        <button type="button" onClick={() => setActiveTab("intelligence")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "intelligence" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Smart Tools</button>
         <button type="button" onClick={() => setActiveTab("bookings")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "bookings" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Bookings</button>
         <button type="button" onClick={() => setActiveTab("deliveries")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "deliveries" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Deliveries</button>
       </div>
+
+      {activeTab === "intelligence" && <ProviderIntelligenceSuite />}
 
       {activeTab === "overview" && (
         <>
