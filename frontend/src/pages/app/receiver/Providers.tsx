@@ -151,6 +151,9 @@ export default function Providers() {
       dimensions: activePassportListing.dimensions,
       provenance: activePassportListing.provenance,
       verificationStatus: activePassportListing.verificationStatus || "verified",
+      ...((activePassportListing as { image?: string }).image ? { image: (activePassportListing as { image?: string }).image } : {}),
+      ...((activePassportListing as { coverImage?: string }).coverImage ? { coverImage: (activePassportListing as { coverImage?: string }).coverImage } : {}),
+      ...((activePassportListing as { photoUrl?: string }).photoUrl ? { photoUrl: (activePassportListing as { photoUrl?: string }).photoUrl } : {}),
     };
   }, [activePassportListing, dataset.materials]);
 
@@ -648,13 +651,15 @@ export default function Providers() {
                       }
 
                       if (existingOffer) {
+                        const offerMat = dataset.materials.find((m) => m.id === existingOffer.passportId);
+                        const isFixed = offerMat?.allowNegotiation === false || Boolean(offerMat?.isQuickPublished);
                         return (
                           <Link
                             to={`/app/negotiations/${existingOffer.id}`}
                             onClick={(e) => e.stopPropagation()}
                             className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 shadow-2xs transition hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                           >
-                            <span>Continue Negotiation</span>
+                            <span>{isFixed ? "Review Fixed Offer" : "Continue Negotiation"}</span>
                             <span>→</span>
                           </Link>
                         );

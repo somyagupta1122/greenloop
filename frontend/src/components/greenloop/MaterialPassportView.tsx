@@ -637,12 +637,13 @@ export default function MaterialPassportView({
               }
 
               if (relatedOffer) {
+                const isFixed = material.allowNegotiation === false || Boolean(material.isQuickPublished);
                 return (
                   <Link
                     to={`/app/negotiations/${relatedOffer.id}`}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#164b2d] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#1e5836]"
                   >
-                    <span>Continue Negotiation</span>
+                    <span>{isFixed ? "Review Fixed Offer" : "Continue Negotiation"}</span>
                     <span>→</span>
                   </Link>
                 );

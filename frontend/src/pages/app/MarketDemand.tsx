@@ -447,14 +447,18 @@ export default function MarketDemand() {
                         </div>}
                       </div>
                       <div className="flex shrink-0 flex-row gap-2 sm:flex-col lg:mt-2">
-                        {hasActiveOffer ? (
-                          <Link
-                            to={`/app/negotiations/${existingOffer?.id}`}
-                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#144927] px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1f6236] dark:bg-[#286a3e] sm:flex-none"
-                          >
-                            View Negotiation <span aria-hidden="true">→</span>
-                          </Link>
-                        ) : !isOffering ? (
+                        {hasActiveOffer ? (() => {
+                          const offerMat = dataset.materials.find((m) => m.id === existingOffer?.passportId);
+                          const isFixed = offerMat?.allowNegotiation === false || Boolean(offerMat?.isQuickPublished);
+                          return (
+                            <Link
+                              to={`/app/negotiations/${existingOffer?.id}`}
+                              className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#144927] px-3.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1f6236] dark:bg-[#286a3e] sm:flex-none"
+                            >
+                              {isFixed ? "View Fixed Offer" : "View Negotiation"} <span aria-hidden="true">→</span>
+                            </Link>
+                          );
+                        })() : !isOffering ? (
                           <button
                             type="button"
                             onClick={() => {

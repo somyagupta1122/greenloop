@@ -20,16 +20,20 @@ export default function NegotiationPage() {
   const { user, setActiveWorkspace } = useAuth();
   const {
     dataset,
+    error: storeError,
     sendNegotiationMessageAction,
     proposeFinalTermsAction,
     approveFinalTermsAction,
     declineOfferAction,
+    acceptOfferAction,
   } = useGreenLoopStore();
 
   const offer = dataset.offers?.find((item) => item.id === offerId);
   const demand = dataset.demands.find((item) => item.id === offer?.demandId);
   const material = dataset.materials.find((item) => item.id === offer?.passportId);
   const project = dataset.projects.find((p) => p.id === material?.projectId);
+  const isFixedPrice = material?.allowNegotiation === false || Boolean(material?.isQuickPublished);
+
   const rawConversation = dataset.negotiations?.find((item) => item.offerId === offerId);
   const conversation = useMemo(() => {
     if (rawConversation) return rawConversation;
@@ -42,7 +46,31 @@ export default function NegotiationPage() {
     };
   }, [rawConversation, offerId, offer]);
   const proposal = conversation?.proposals.at(-1);
-  const slot = dataset.slots.find((item) => item.id === proposal?.slotId);
+
+  const currentPrice = proposal?.pricePerT ?? offer?.agreedPricePerT ?? offer?.counters?.at(-1)?.pricePerT ?? (offer?.pricePerT && offer.pricePerT > 0 ? offer.pricePerT : (material?.pricePerT && material.pricePerT > 0 ? material.pricePerT : 4900));
+  const currentQuantity = proposal?.quantityT ?? offer?.offeredQuantityT ?? Math.min(demand?.requiredT ?? 10, material?.quantityT ?? 10);
+
+  const effectiveProposal = useMemo(() => {
+    if (proposal) return proposal;
+    if (isFixedPrice && offer && material && demand) {
+      return {
+        id: offer.id,
+        version: 1,
+        proposedBy: "provider" as const,
+        status: "awaiting_receiver_approval" as const,
+        quantityT: currentQuantity,
+        pricePerT: currentPrice,
+        destination: demand.location || "Receiving facility",
+        slotId: "unscheduled",
+        createdAt: offer.createdAt || new Date().toISOString(),
+        providerApprovedAt: offer.createdAt || new Date().toISOString(),
+      };
+    }
+    return undefined;
+  }, [proposal, isFixedPrice, offer, material, demand, currentQuantity, currentPrice]);
+
+  const activeProposal = proposal ?? effectiveProposal;
+  const slot = dataset.slots.find((item) => item.id === activeProposal?.slotId);
   const booking = dataset.bookings.find(
     (b) =>
       (b.offerId === offerId ||
@@ -82,6 +110,7 @@ export default function NegotiationPage() {
   // Offer creation / counteroffer modal state
   const [showOfferModal, setShowOfferModal] = useState(false);
   const [offerModalMode, setOfferModalMode] = useState<"create" | "counter">("create");
+  const [offerModalError, setOfferModalError] = useState<string | null>(null);
   const [isSubmittingOffer, setIsSubmittingOffer] = useState(false);
   const [offerQuantity, setOfferQuantity] = useState<number>(10);
   const [offerPrice, setOfferPrice] = useState<number>(4900);
@@ -153,12 +182,12 @@ export default function NegotiationPage() {
   }
 
   const isClosed = offer.status !== "pending" || Boolean(booking);
-  const canPropose = !isClosed && (isProvider || user?.activeWorkspace === "receiver");
+  const canPropose = !isClosed && !isFixedPrice && (isProvider || user?.activeWorkspace === "receiver");
   const approvedByMe = isProvider
-    ? Boolean(proposal?.providerApprovedAt)
-    : Boolean(proposal?.receiverApprovedAt);
+    ? Boolean(activeProposal?.providerApprovedAt)
+    : Boolean(activeProposal?.receiverApprovedAt);
   const awaitingMe =
-    proposal?.status ===
+    activeProposal?.status ===
     (isProvider ? "awaiting_provider_approval" : "awaiting_receiver_approval");
 
   const committedMaterialT = material
@@ -176,8 +205,6 @@ export default function NegotiationPage() {
   const maxAvailableQuantityT = Math.min(availableMaterialT, remainingDemandT);
 
   const activeReceiver = dataset.receivers.find((r) => r.id === demand.receiverId);
-  const currentPrice = proposal?.pricePerT ?? offer.agreedPricePerT ?? offer.counters?.at(-1)?.pricePerT ?? (offer.pricePerT && offer.pricePerT > 0 ? offer.pricePerT : (material.pricePerT && material.pricePerT > 0 ? material.pricePerT : 4900));
-  const currentQuantity = proposal?.quantityT ?? offer.offeredQuantityT ?? Math.min(demand.requiredT, material.quantityT);
   const estimatedDeliveryFee = 20000;
   const activeLandedCalc = calculateLandedCost({
     materialType: material.type,
@@ -189,18 +216,21 @@ export default function NegotiationPage() {
     destination: proposal?.destination || demand.location,
   });
 
-  // Open modal with prefilled data
   const openCreateOrCounterModal = (mode: "create" | "counter") => {
     setOfferModalMode(mode);
-    setOfferQuantity(proposal ? proposal.quantityT : (offer.offeredQuantityT || Math.min(demand.requiredT, maxAvailableQuantityT)));
-    setOfferPrice(proposal ? proposal.pricePerT : (material.pricePerT && material.pricePerT > 0 ? material.pricePerT : 4900));
-    setOfferDeliveryCharges(20000);
-    if (proposal?.slotId) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(proposal.slotId)) {
+    setOfferModalError(null);
+    const initialQty = activeProposal ? activeProposal.quantityT : (offer.offeredQuantityT || Math.min(demand.requiredT, maxAvailableQuantityT));
+    const initialPrice = activeProposal ? activeProposal.pricePerT : (material.pricePerT && material.pricePerT > 0 ? material.pricePerT : (offer.pricePerT || 1200));
+    const initialDelivery = activeProposal ? 0 : Math.round(activeLandedCalc.reusableTransportPerT ? activeLandedCalc.reusableTransportPerT * initialQty : 5000);
+    setOfferQuantity(initialQty);
+    setOfferPrice(initialPrice);
+    setOfferDeliveryCharges(initialDelivery);
+    if (activeProposal?.slotId) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(activeProposal.slotId)) {
         setOfferSlotOption("custom");
-        setOfferCustomDate(proposal.slotId);
+        setOfferCustomDate(activeProposal.slotId);
       } else {
-        setOfferSlotOption(proposal.slotId);
+        setOfferSlotOption(activeProposal.slotId);
       }
     } else {
       setOfferSlotOption("unscheduled");
@@ -231,6 +261,7 @@ export default function NegotiationPage() {
 
     const finalSlot = offerSlotOption === "custom" ? (offerCustomDate || "unscheduled") : (offerSlotOption || "unscheduled");
 
+    setOfferModalError(null);
     setIsSubmittingOffer(true);
     try {
       const ok = await proposeFinalTermsAction(offerId, {
@@ -242,7 +273,7 @@ export default function NegotiationPage() {
 
       if (ok) {
         // Also add an audit message in chat indicating the formal offer
-        const nextVer = conversation.proposals.length + 1;
+        const nextVer = (conversation?.proposals?.length ?? 0) + 1;
         const slotText = finalSlot === "unscheduled" ? "Within 5 days (Flexible)" : formatDate(finalSlot);
         const taxAmount = offerTaxOption === "plus18" ? Math.round((offerQuantity * offerPrice) * 0.18) : 0;
         const taxText = offerTaxOption === "plus18" ? `Taxes: ₹${taxAmount.toLocaleString("en-IN")} (18% GST).` : "Taxes: Included in unit rate (GST compliant invoice).";
@@ -256,7 +287,11 @@ export default function NegotiationPage() {
           type: "success",
         });
         setShowOfferModal(false);
+      } else {
+        setOfferModalError(storeError || "Unable to propose final terms. Please verify agreed price, quantity, and eligible participant workspace.");
       }
+    } catch (err: unknown) {
+      setOfferModalError(err instanceof Error ? err.message : "An error occurred while submitting proposal.");
     } finally {
       setIsSubmittingOffer(false);
     }
@@ -264,21 +299,28 @@ export default function NegotiationPage() {
 
   // Approve formal proposal
   const approve = async () => {
-    if (!proposal || isApproving) return;
+    if (isApproving) return;
     setIsApproving(true);
     try {
-      const result = await approveFinalTermsAction(offerId, proposal.id);
-      if (result?.capacityIssue) {
-        setNotice({ text: result.capacityIssue, type: "error" });
-      } else if (result?.status === "confirmed") {
-        setNotice({ text: "Agreed terms accepted! Order has been established. You can manage scheduling and payment in My Orders.", type: "success" });
-      } else if (result?.status === "holding") {
-        setNotice({
-          text: "Both parties approved Final Terms. View in My Orders to select receiving delivery schedule.",
-          type: "success",
-        });
-      } else if (result) {
-        setNotice({ text: t("negotiation.approvalSaved"), type: "info" });
+      if (proposal) {
+        const result = await approveFinalTermsAction(offerId, proposal.id);
+        if (result?.capacityIssue) {
+          setNotice({ text: result.capacityIssue, type: "error" });
+        } else if (result?.status === "confirmed") {
+          setNotice({ text: "Agreed terms accepted! Order has been established. You can manage scheduling and payment in My Orders.", type: "success" });
+        } else if (result?.status === "holding") {
+          setNotice({
+            text: "Both parties approved Final Terms. View in My Orders to select receiving delivery schedule.",
+            type: "success",
+          });
+        } else if (result) {
+          setNotice({ text: t("negotiation.approvalSaved"), type: "info" });
+        }
+      } else {
+        const ok = await acceptOfferAction(offerId);
+        if (ok) {
+          setNotice({ text: "Offer accepted! Order has been established. You can manage scheduling and payment in My Orders.", type: "success" });
+        }
       }
     } finally {
       setIsApproving(false);
@@ -294,7 +336,7 @@ export default function NegotiationPage() {
       if (ok) {
         await sendNegotiationMessageAction(
           offerId,
-          `The proposed terms for Version ${proposal?.version || 1} were declined.`
+          `The proposed terms for Version ${activeProposal?.version || 1} were declined.`
         );
         setNotice({ text: "Offer has been declined.", type: "info" });
       }
@@ -305,17 +347,21 @@ export default function NegotiationPage() {
 
   // Stepper state calculation
   // 1. Request sent (always complete)
-  // 2. In negotiation (active if no booking)
-  // 3. Final terms (complete if both approved / active if proposal exists)
+  // 2. In negotiation / Fixed terms
+  // 3. Final terms / Awaiting decision
   // 4. Confirmed (complete if booking exists)
   const isConfirmed = Boolean(booking);
-  const isFinalTermsAgreed = Boolean(proposal?.providerApprovedAt && proposal?.receiverApprovedAt);
-  const hasActiveProposal = Boolean(proposal);
+  const isFinalTermsAgreed = Boolean(
+    (activeProposal?.providerApprovedAt && activeProposal?.receiverApprovedAt) ||
+    booking ||
+    offer.status === "accepted"
+  );
+  const hasActiveProposal = Boolean(activeProposal);
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
       <PageMeta
-        title={`Negotiation · ${materialTypeLabel(material.type)} | GreenLoop`}
+        title={`${isFixedPrice ? "Fixed Terms Offer" : "Negotiation"} · ${materialTypeLabel(material.type)} | GreenLoop`}
         description={t("negotiation.subtitle")}
       />
 
@@ -364,6 +410,11 @@ export default function NegotiationPage() {
                 <span className="rounded-md bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-medium text-steel-700 dark:bg-steel-800 dark:text-steel-300">
                   Grade {material.grade || "A"}
                 </span>
+                {isFixedPrice && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800 border border-emerald-200 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300">
+                    ⚡ Fixed Price Listing
+                  </span>
+                )}
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-steel-500 dark:text-steel-400">
@@ -399,13 +450,13 @@ export default function NegotiationPage() {
           <div className="flex items-center gap-5">
             <div className="rounded-2xl border border-emerald-100 bg-[#f4f9f5] px-4 py-2.5 dark:border-emerald-900/50 dark:bg-[#16271e] min-w-[130px]">
               <span className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
-                Your request
+                {isProvider ? "Receiver's request" : "Your request"}
               </span>
               <p className="font-archivo text-base sm:text-lg font-bold text-ink-900 dark:text-white">
                 {demand.requiredT} tonnes
               </p>
               <p className="text-[10px] text-steel-500 dark:text-steel-400">
-                Sent on {formatDate(demand.createdAt)}
+                {isProvider ? "Received on " : "Sent on "}{formatDate(demand.createdAt)}
               </p>
             </div>
 
@@ -423,7 +474,7 @@ export default function NegotiationPage() {
 
               <div className={`h-0.5 w-6 sm:w-10 ${hasActiveProposal || isConfirmed ? "bg-emerald-500" : "bg-emerald-300"}`} />
 
-              {/* Step 2: In negotiation */}
+              {/* Step 2: In negotiation / Fixed terms */}
               <div className="flex flex-col items-center">
                 <span className={`flex size-6 items-center justify-center rounded-full text-[11px] font-bold shadow-2xs ${
                   isConfirmed || isFinalTermsAgreed
@@ -437,13 +488,13 @@ export default function NegotiationPage() {
                     ? "text-emerald-800 dark:text-emerald-300"
                     : "text-emerald-700 dark:text-emerald-400 font-bold"
                 }`}>
-                  In negotiation
+                  {isFixedPrice ? "Fixed terms" : "In negotiation"}
                 </span>
               </div>
 
               <div className={`h-0.5 w-6 sm:w-10 ${isConfirmed || isFinalTermsAgreed ? "bg-emerald-500" : "bg-steel-200 dark:bg-steel-700"}`} />
 
-              {/* Step 3: Final terms */}
+              {/* Step 3: Final terms / Awaiting decision */}
               <div className="flex flex-col items-center">
                 <span className={`flex size-6 items-center justify-center rounded-full text-[11px] font-bold shadow-2xs ${
                   isConfirmed || isFinalTermsAgreed
@@ -457,7 +508,7 @@ export default function NegotiationPage() {
                 <span className={`mt-1 text-[10px] font-medium whitespace-nowrap ${
                   isConfirmed || isFinalTermsAgreed ? "text-emerald-800 dark:text-emerald-300 font-bold" : "text-steel-400"
                 }`}>
-                  Final terms
+                  {isFixedPrice ? "Awaiting acceptance" : "Final terms"}
                 </span>
               </div>
 
@@ -534,6 +585,45 @@ export default function NegotiationPage() {
               📦 View in My Orders →
             </Link>
           </div>
+        </div>
+      )}
+
+      {/* Quick Publish Notice Banner */}
+      {isFixedPrice && !isConfirmed && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-300 bg-emerald-50/90 p-4 shadow-sm dark:border-emerald-800 dark:bg-emerald-950/50">
+          <div className="flex items-center gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-base font-bold text-white">⚡</span>
+            <div>
+              <p className="font-archivo text-base font-bold text-emerald-950 dark:text-emerald-100">
+                Quick Published Listing · Non-Negotiable Terms
+              </p>
+              <p className="text-xs text-emerald-800 dark:text-emerald-300">
+                This material was published with non-negotiable fixed price terms at {formatINRPerT(currentPrice)}. Counter-offers and commercial negotiations are disabled. Direct Accept and Decline actions are available.
+              </p>
+            </div>
+          </div>
+          {awaitingMe && !approvedByMe && offer.status === "pending" && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                id="banner-accept-offer-btn"
+                disabled={isApproving}
+                onClick={approve}
+                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-[#164b2d] px-5 text-xs font-bold text-white shadow-xs transition hover:bg-[#22633e] disabled:opacity-50 dark:bg-[#1e5836]"
+              >
+                {isApproving ? "Accepting…" : `✓ Accept Offer (${formatINRPerT(currentPrice)})`}
+              </button>
+              <button
+                type="button"
+                id="banner-decline-offer-btn"
+                disabled={isDeclining}
+                onClick={handleDecline}
+                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-steel-300 bg-white px-4 text-xs font-semibold text-steel-700 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#1a2b21] dark:text-steel-300"
+              >
+                {isDeclining ? "Declining…" : "Decline"}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -663,7 +753,7 @@ export default function NegotiationPage() {
                 </span>
               </div>
 
-              {conversation.messages.length === 0 && !proposal && (
+              {conversation.messages.length === 0 && !activeProposal && (
                 <div className="m-auto flex flex-col items-center justify-center py-12 text-center">
                   <div className="flex size-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 mb-2">
                     <svg className="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -731,20 +821,20 @@ export default function NegotiationPage() {
               })}
 
               {/* Structured Offer Card Embedded in Chat Stream (Exact Reference Image) */}
-              {proposal && (
+              {activeProposal && (
                 <div className="flex items-start gap-2.5 max-w-[95%] sm:max-w-[88%] self-start my-2">
                   <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-800 text-white text-xs font-bold shadow-2xs">
-                    {proposal.proposedBy === "provider" ? "P" : "R"}
+                    {activeProposal.proposedBy === "provider" ? "P" : "R"}
                   </div>
 
                   <div className="flex flex-col flex-1">
                     {/* Header with Sender & Time */}
                     <div className="flex items-center gap-1.5 text-xs text-steel-500 dark:text-steel-400 mb-1.5">
                       <span className="font-semibold text-ink-900 dark:text-steel-200">
-                        {proposal.proposedBy === "provider" ? (project?.name || "Provider") : (user?.name || "Receiver")}
+                        {activeProposal.proposedBy === "provider" ? (project?.name || "Provider") : (user?.name || "Receiver")}
                       </span>
                       <span>•</span>
-                      <time>{formatDate(proposal.createdAt)}</time>
+                      <time>{formatDate(activeProposal.createdAt)}</time>
                     </div>
 
                     {/* Green Bordered Offer Card */}
@@ -755,7 +845,7 @@ export default function NegotiationPage() {
                           Formal Commercial Terms
                         </span>
                         <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 border border-emerald-200 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300">
-                          Formal Offer • Version {proposal.version}
+                          {isFixedPrice ? "⚡ Fixed Terms · Quick Published" : `Formal Offer • Version ${activeProposal.version}`}
                         </span>
                       </div>
 
@@ -778,21 +868,21 @@ export default function NegotiationPage() {
                         <div className="flex items-center justify-between py-0.5">
                           <span className="text-steel-500 dark:text-steel-400 font-medium">Quantity</span>
                           <span className="font-bold text-ink-900 dark:text-white">
-                            {proposal.quantityT} tonnes
+                            {activeProposal.quantityT} tonnes
                           </span>
                         </div>
 
                         <div className="flex items-center justify-between py-0.5">
                           <span className="text-steel-500 dark:text-steel-400 font-medium">Estimated Delivery</span>
                           <span className="font-bold text-ink-900 dark:text-white">
-                            {proposal.slotId === "unscheduled" ? "Within 5 days" : slot ? formatDate(slot.date) : /^\d{4}-\d{2}-\d{2}$/.test(proposal.slotId) ? formatDate(proposal.slotId) : "Within 5 days"}
+                            {activeProposal.slotId === "unscheduled" ? "Within 5 days" : slot ? formatDate(slot.date) : /^\d{4}-\d{2}-\d{2}$/.test(activeProposal.slotId) ? formatDate(activeProposal.slotId) : "Within 5 days"}
                           </span>
                         </div>
 
                         <div className="flex items-center justify-between py-0.5">
                           <span className="text-steel-500 dark:text-steel-400 font-medium">Unit Price</span>
                           <span className="font-bold text-emerald-700 dark:text-emerald-400 font-archivo">
-                            ₹{proposal.pricePerT.toLocaleString("en-IN")} / tonne
+                            ₹{activeProposal.pricePerT.toLocaleString("en-IN")} / tonne {isFixedPrice ? "(Fixed)" : ""}
                           </span>
                         </div>
 
@@ -806,7 +896,7 @@ export default function NegotiationPage() {
                         <div className="flex items-center justify-between py-0.5">
                           <span className="text-steel-500 dark:text-steel-400 font-medium">Total Material Value</span>
                           <span className="font-bold text-ink-900 dark:text-white font-archivo">
-                            ₹{(proposal.quantityT * proposal.pricePerT).toLocaleString("en-IN")}
+                            ₹{(activeProposal.quantityT * activeProposal.pricePerT).toLocaleString("en-IN")}
                           </span>
                         </div>
 
@@ -838,17 +928,19 @@ export default function NegotiationPage() {
                               onClick={approve}
                               className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#164b2d] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#22633e] disabled:opacity-50 dark:bg-[#1e5836]"
                             >
-                              <span>{isApproving ? "Accepting…" : "✓ Accept Offer"}</span>
+                              <span>{isApproving ? "Accepting…" : `✓ Accept Offer (${formatINRPerT(activeProposal.pricePerT)})`}</span>
                             </button>
 
-                            <button
-                              type="button"
-                              id="counter-offer-card-btn"
-                              onClick={() => openCreateOrCounterModal("counter")}
-                              className="flex-1 sm:flex-initial inline-flex items-center justify-center rounded-xl border border-steel-300 bg-white px-5 py-2.5 text-xs font-semibold text-steel-800 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#1a2b21] dark:text-steel-200"
-                            >
-                              Counter Offer
-                            </button>
+                            {!isFixedPrice && (
+                              <button
+                                type="button"
+                                id="counter-offer-card-btn"
+                                onClick={() => openCreateOrCounterModal("counter")}
+                                className="flex-1 sm:flex-initial inline-flex items-center justify-center rounded-xl border border-steel-300 bg-white px-5 py-2.5 text-xs font-semibold text-steel-800 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#1a2b21] dark:text-steel-200"
+                              >
+                                Counter Offer
+                              </button>
+                            )}
 
                             <button
                               type="button"
@@ -862,8 +954,8 @@ export default function NegotiationPage() {
                           </div>
                         ) : approvedByMe && !isFinalTermsAgreed ? (
                           <div className="flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300">
-                            <span>⏳ You approved Version {proposal.version}. Waiting for counterparty approval.</span>
-                            {canPropose && (
+                            <span>⏳ {isFixedPrice ? "You published fixed terms. Waiting for counterparty acceptance." : `You approved Version ${activeProposal.version}. Waiting for counterparty approval.`}</span>
+                            {!isFixedPrice && canPropose && (
                               <button
                                 type="button"
                                 onClick={() => openCreateOrCounterModal("counter")}
@@ -875,8 +967,8 @@ export default function NegotiationPage() {
                           </div>
                         ) : (
                           <div className="flex items-center justify-between text-xs text-steel-500">
-                            <span>Status: {proposal.status.replace(/_/g, " ")}</span>
-                            {canPropose && (
+                            <span>{isFixedPrice ? "Status: Fixed terms published · Non-negotiable" : `Status: ${activeProposal.status.replace(/_/g, " ")}`}</span>
+                            {!isFixedPrice && canPropose && (
                               <button
                                 type="button"
                                 onClick={() => openCreateOrCounterModal("counter")}
@@ -898,24 +990,56 @@ export default function NegotiationPage() {
             <div className="border-t border-steel-100 p-3 sm:p-4 dark:border-steel-800 bg-steel-50/40 dark:bg-[#0f1d14] rounded-b-2xl">
               {offer.status === "pending" ? (
                 <div className="space-y-2.5">
-                  {/* Action Toolbar above composer: + Create Offer button */}
+                  {/* Action Toolbar above composer */}
                   <div className="flex items-center justify-between">
-                    <button
-                      type="button"
-                      id="create-formal-offer-btn"
-                      onClick={() => openCreateOrCounterModal(proposal ? "counter" : "create")}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/40 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 transition"
-                    >
-                      <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <line x1="12" y1="5" x2="12" y2="19" />
-                        <line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                      <span>{proposal ? "Propose Counter-Offer" : "Create Formal Offer"}</span>
-                    </button>
+                    {isFixedPrice ? (
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 border border-emerald-200 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300">
+                          <span>⚡</span>
+                          <span>Fixed Terms ({formatINRPerT(currentPrice)}) · Non-Negotiable</span>
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        id="create-formal-offer-btn"
+                        onClick={() => openCreateOrCounterModal(proposal ? "counter" : "create")}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-600/40 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 transition"
+                      >
+                        <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <line x1="12" y1="5" x2="12" y2="19" />
+                          <line x1="5" y1="12" x2="19" y2="12" />
+                        </svg>
+                        <span>{proposal ? "Propose Counter-Offer" : "Create Formal Offer"}</span>
+                      </button>
+                    )}
 
-                    <span className="text-[11px] text-steel-400">
-                      Messages do not bind terms until formal offer is accepted
-                    </span>
+                    {awaitingMe && !approvedByMe && offer.status === "pending" ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          id="toolbar-accept-offer-btn"
+                          disabled={isApproving}
+                          onClick={approve}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#164b2d] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#22633e] disabled:opacity-50 transition"
+                        >
+                          <span>{isApproving ? "Accepting…" : "✓ Accept Offer"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          id="toolbar-decline-offer-btn"
+                          disabled={isDeclining}
+                          onClick={handleDecline}
+                          className="inline-flex items-center rounded-xl border border-steel-300 bg-white px-3 py-1.5 text-xs font-semibold text-steel-700 shadow-2xs hover:bg-steel-50 dark:border-steel-700 dark:bg-[#1a2b21] dark:text-steel-300 transition"
+                        >
+                          {isDeclining ? "Declining…" : "Decline"}
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-steel-400">
+                        {isFixedPrice ? "Terms are fixed by provider. Messages are for logistics only." : "Messages do not bind terms until formal offer is accepted"}
+                      </span>
+                    )}
                   </div>
 
                   {/* Fixed Chat Input Row */}
@@ -944,19 +1068,21 @@ export default function NegotiationPage() {
                       className="h-11 flex-1 rounded-xl border border-steel-200 bg-white px-4 text-sm text-ink-900 placeholder:text-steel-400 focus:border-[#164b2d] focus:outline-none dark:border-steel-700 dark:bg-[#122319] dark:text-white"
                     />
 
-                    {/* + Create Offer button directly beside composer */}
-                    <button
-                      type="button"
-                      id="create-offer-composer-btn"
-                      onClick={() => openCreateOrCounterModal(proposal ? "counter" : "create")}
-                      className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-600/40 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 transition shadow-2xs"
-                    >
-                      <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <line x1="12" y1="5" x2="12" y2="19" />
-                        <line x1="5" y1="12" x2="19" y2="12" />
-                      </svg>
-                      <span>{proposal ? "+ Propose Final Terms" : "+ Create Offer"}</span>
-                    </button>
+                    {/* + Create Offer button directly beside composer (hidden for fixed price) */}
+                    {!isFixedPrice && (
+                      <button
+                        type="button"
+                        id="create-offer-composer-btn"
+                        onClick={() => openCreateOrCounterModal(proposal ? "counter" : "create")}
+                        className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-emerald-600/40 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 transition shadow-2xs"
+                      >
+                        <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <line x1="12" y1="5" x2="12" y2="19" />
+                          <line x1="5" y1="12" x2="19" y2="12" />
+                        </svg>
+                        <span>{proposal ? "+ Propose Final Terms" : "+ Create Offer"}</span>
+                      </button>
+                    )}
 
                     {/* Send Button */}
                     <button
@@ -992,7 +1118,7 @@ export default function NegotiationPage() {
                 <div className="flex items-center gap-2">
                   <span>Current Offer</span>
                   <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    ● {isConfirmed ? "Confirmed" : awaitingMe ? "Awaiting your response" : "Awaiting counterparty"}
+                    ● {isConfirmed ? "Confirmed" : isFixedPrice ? "Fixed price (Non-negotiable)" : awaitingMe ? "Awaiting your response" : "Awaiting counterparty"}
                   </span>
                 </div>
                 <svg className={`size-4 text-steel-400 transition-transform ${openAccordions.currentOffer ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1012,7 +1138,7 @@ export default function NegotiationPage() {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-steel-500 dark:text-steel-400">Unit Price</span>
-                    <span className="font-semibold text-ink-900 dark:text-white">₹{currentPrice.toLocaleString("en-IN")} / tonne</span>
+                    <span className="font-semibold text-ink-900 dark:text-white">₹{currentPrice.toLocaleString("en-IN")} / tonne {isFixedPrice ? "(Fixed)" : ""}</span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-steel-500 dark:text-steel-400">Total Material Value</span>
@@ -1034,6 +1160,38 @@ export default function NegotiationPage() {
                     <span className="text-steel-500 dark:text-steel-400">Validity</span>
                     <span className="font-semibold text-ink-900 dark:text-white">7 days</span>
                   </div>
+
+                  {isConfirmed || isFinalTermsAgreed ? (
+                    <div className="pt-2 border-t border-steel-100 dark:border-steel-800">
+                      <Link
+                        to={booking ? `/app/orders/${booking.id}` : "/app/bookings-deliveries"}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#164b2d] py-2 text-xs font-bold text-white hover:bg-[#123e25] transition shadow-2xs"
+                      >
+                        📦 View in My Orders →
+                      </Link>
+                    </div>
+                  ) : awaitingMe && !approvedByMe && offer.status === "pending" ? (
+                    <div className="pt-2 border-t border-steel-100 dark:border-steel-800 flex gap-2">
+                      <button
+                        type="button"
+                        id="sidebar-accept-offer-btn"
+                        disabled={isApproving}
+                        onClick={approve}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#164b2d] py-2 text-xs font-bold text-white hover:bg-[#22633e] disabled:opacity-50 transition shadow-2xs"
+                      >
+                        <span>{isApproving ? "Accepting…" : "✓ Accept Offer"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        id="sidebar-decline-offer-btn"
+                        disabled={isDeclining}
+                        onClick={handleDecline}
+                        className="inline-flex items-center justify-center rounded-xl border border-steel-300 bg-white px-3 py-2 text-xs font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:bg-[#1a2b21] dark:text-steel-300 transition"
+                      >
+                        {isDeclining ? "…" : "Decline"}
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -1428,6 +1586,17 @@ export default function NegotiationPage() {
             </div>
           </div>
 
+          {offerModalError && (
+            <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+              <svg className="size-4 shrink-0 text-rose-600 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+              <div className="flex-1 font-medium">{offerModalError}</div>
+            </div>
+          )}
+
           <form onSubmit={handleFormalOfferSubmit} className="mt-4 space-y-4 text-xs">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
@@ -1436,8 +1605,8 @@ export default function NegotiationPage() {
                 </label>
                 <input
                   type="number"
-                  min="1"
-                  step="50"
+                  min="0"
+                  step="any"
                   required
                   value={offerPrice}
                   onChange={(e) => setOfferPrice(Number(e.target.value))}
@@ -1451,9 +1620,9 @@ export default function NegotiationPage() {
                 </label>
                 <input
                   type="number"
-                  min="0.1"
+                  min="0.01"
                   max={maxAvailableQuantityT}
-                  step="0.1"
+                  step="any"
                   required
                   value={offerQuantity}
                   onChange={(e) => setOfferQuantity(Number(e.target.value))}
@@ -1471,7 +1640,7 @@ export default function NegotiationPage() {
                 <input
                   type="number"
                   min="0"
-                  step="500"
+                  step="any"
                   required
                   value={offerDeliveryCharges}
                   onChange={(e) => setOfferDeliveryCharges(Number(e.target.value))}

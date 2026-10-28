@@ -18,6 +18,7 @@ type UpdateCapacityAction = (slotId: string, capacityT: number) => Promise<boole
 
 export interface GreenLoopStoreValue {
   dataset: GreenLoopDataset;
+  error?: string;
   markNotificationsReadAction: (eventIds: string[]) => Promise<string[]>;
   requestCapacityAction: RequestCapacityAction;
   cancelBookingAction: CancelBookingAction;
