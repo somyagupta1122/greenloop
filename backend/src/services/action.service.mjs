@@ -657,13 +657,14 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             const { offer, demand, material, participantRole } = negotiationContext(args[0]);
             requireThat(offer.status === 'pending', 'This negotiation is closed.', 409);
             requireThat(!dataset.bookings.some(booking => booking.offerId === offer.id && booking.status !== 'cancelled'), 'An order has already been created for this offer.', 409);
+            requireThat(material.allowNegotiation !== false && !material.isQuickPublished, 'This fixed-terms offer does not allow counter-proposals.', 409);
             const terms = args[1];
             requireThat(terms && typeof terms === 'object' && !Array.isArray(terms), 'Invalid proposal terms.');
             const quantityT = number(terms.quantityT, 'quantity');
             const pricePerT = number(terms.pricePerT, 'price per tonne', true);
             requireThat(pricePerT > 0, 'Final Terms require a price greater than zero.');
             const destination = text(terms.destination, 'destination', 250);
-            if (!offer.auctionId && demand.location?.trim()) requireThat(destination === demand.location, 'The final destination must match the receiver request.', 409);
+            if (!offer.auctionId && demand.location?.trim()) requireThat(destination.trim().toLowerCase() === demand.location.trim().toLowerCase(), 'The final destination must match the receiver request.', 409);
 
             let slotId = typeof terms.slotId === 'string' ? terms.slotId.trim() : '';
             if (slotId && slotId !== 'unscheduled') {
@@ -714,7 +715,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               const materialAvailableT = material.quantityT - dataset.bookings.filter(item => item.materialId === material.id && item.status !== 'cancelled').reduce((sum, item) => sum + item.tonnesT, 0) - (auctionService?.reservedT(material.id, offer.auctionId) ?? 0);
               const demandRemainingT = demand.requiredT - dataset.bookings.filter(item => item.demandId === demand.id && item.status !== 'cancelled').reduce((sum, item) => sum + item.tonnesT, 0);
 
-              if (!offer.auctionId && proposal.destination !== demand.location) {
+              if (!offer.auctionId && proposal.destination?.trim().toLowerCase() !== demand.location?.trim().toLowerCase()) {
                 capacityIssue = 'The receiver destination changed. Propose a new Final Terms version.';
               } else if (proposal.quantityT > materialAvailableT + 1e-9 || proposal.quantityT > demandRemainingT + 1e-9) {
                 capacityIssue = 'Material or demand quantity changed. Propose a new Final Terms version.';

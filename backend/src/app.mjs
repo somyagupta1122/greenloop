@@ -129,7 +129,7 @@ export function createBackend(options = {}) {
     actionService,
     run: runFeature,
   });
-  const uploadService = createUploadService({ uploadModel, datasetService });
+  const uploadService = createUploadService({ uploadModel, datasetService, datasetModel });
   const requireAuth = requireAuthentication(authService);
   const authController = createAuthController(authService);
   const datasetController = createDatasetController(datasetService);
