@@ -161,6 +161,9 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               ...(p.allowNegotiation !== undefined ? { allowNegotiation: Boolean(p.allowNegotiation) } : {}),
               ...(p.isQuickPublished !== undefined ? { isQuickPublished: Boolean(p.isQuickPublished) } : {}),
               ...(p.geo ? { geo: geo(p.geo) } : {}),
+              ...(p.specifications && typeof p.specifications === 'object' ? { specifications: p.specifications } : {}),
+              ...(Array.isArray(p.specificationBadges) ? { specificationBadges: p.specificationBadges } : {}),
+              ...(p.nablCertification && typeof p.nablCertification === 'object' ? { nablCertification: p.nablCertification } : {}),
             });
             requireThat(result, 'Material type, grade and condition cannot change while offers are pending.', 409); break;
           }
@@ -325,6 +328,9 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               ...(m.reusable !== undefined ? { reusable: Boolean(m.reusable) } : {}),
               ...(m.allowNegotiation !== undefined ? { allowNegotiation: Boolean(m.allowNegotiation) } : {}),
               ...(m.isQuickPublished !== undefined ? { isQuickPublished: Boolean(m.isQuickPublished) } : {}),
+              ...(m.specifications && typeof m.specifications === 'object' ? { specifications: m.specifications } : {}),
+              ...(Array.isArray(m.specificationBadges) ? { specificationBadges: m.specificationBadges } : {}),
+              ...(m.nablCertification && typeof m.nablCertification === 'object' ? { nablCertification: m.nablCertification } : {}),
               listingStatus,
             });
             assign(result.id, user);
@@ -502,6 +508,8 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             requireThat(reservation.output.outcome === 'confirmed', 'Capacity could not be confirmed for this direct order.', 409);
 
             const newBooking = reservation.output.booking;
+            const deliveryMode = input.deliveryMode === 'delivered' ? 'delivered' : 'ex_site';
+            const deliveryFee = deliveryMode === 'delivered' ? (Number(input.deliveryFee) || (2000 + Math.round((Number(input.distanceKm) || 25) * 60))) : 0;
             const booking = {
               ...newBooking,
               receiverAcceptedAt: at,
@@ -509,6 +517,8 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               destination,
               directOrder: true,
               directOrderKey: input.idempotencyKey || undefined,
+              deliveryMode,
+              deliveryFee,
             };
 
             const directOrderEvent = appendEvent(reservation.dataset, {
