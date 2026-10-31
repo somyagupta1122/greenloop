@@ -96,49 +96,13 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           const demand = dataset.demands.find(candidate => candidate.id === item.demandId);
           const material = dataset.materials.find(candidate => candidate.id === item.passportId);
           requireThat(demand && material && !demand.archivedAt && !material.archivedAt && demand.status !== 'CANCELLED', 'The offer is no longer available.', 409);
-
-          let providerUserId = datasetModel.ownerId(item.passportId) || (material && datasetModel.ownerId(material.projectId));
-          if (!providerUserId && user.email && item.providerId === user.email) {
-            providerUserId = user.id;
-          }
-          let receiverUserId = datasetModel.ownerId(demand.receiverId) || datasetModel.ownerId(demand.id);
-          if (!receiverUserId && user.receiverId && user.receiverId === demand.receiverId) {
-            receiverUserId = user.id;
-          }
-
-          const existing = negotiationModel.participant(item.id, user.id);
-          if (existing) {
-            providerUserId = existing.provider_user_id || providerUserId;
-            receiverUserId = existing.receiver_user_id || receiverUserId;
-          }
-          providerUserId ||= user.id;
-          receiverUserId ||= user.id;
-
-          requireThat(providerUserId && receiverUserId, 'This offer does not have eligible participants.', 409);
-
-          let participantRole = null;
-          if (providerUserId === user.id && receiverUserId === user.id) {
-            participantRole = user.activeWorkspace === 'receiver' ? 'receiver' : 'provider';
-          } else if (providerUserId === user.id || (user.email && item.providerId === user.email)) {
-            participantRole = 'provider';
-          } else if (receiverUserId === user.id || (user.receiverId && user.receiverId === demand.receiverId)) {
-            participantRole = 'receiver';
-          }
+          const providerUserId = datasetModel.ownerId(item.passportId);
+          const receiverUserId = datasetModel.ownerId(demand.receiverId);
+          requireThat(providerUserId && receiverUserId && providerUserId !== receiverUserId, 'This offer does not have two eligible participants.', 409);
+          const participantRole = providerUserId === user.id ? 'provider' : receiverUserId === user.id ? 'receiver' : null;
           requireThat(participantRole, 'You are not a participant in this negotiation.', 403);
-          requireThat(user.workspaces.includes(participantRole), `Switch to your ${participantRole} workspace to continue.`, 403);
+          role(participantRole);
           negotiationModel.ensure(item.id, providerUserId, receiverUserId, item.createdAt);
-          if ((material.allowNegotiation === false || material.isQuickPublished) && !negotiationModel.currentProposal(item.id)) {
-            const at = item.createdAt || new Date().toISOString();
-            negotiationModel.createProposal({
-              offerId: item.id,
-              proposedBy: 'provider',
-              quantityT: item.offeredQuantityT || demand.requiredT || material.quantityT,
-              pricePerT: item.agreedPricePerT ?? item.pricePerT ?? (material.pricePerT || 0),
-              destination: demand.location || 'Receiving facility',
-              slotId: 'unscheduled',
-              createdAt: at,
-            });
-          }
           return { offer: item, demand, material, participantRole };
         };
         switch (action) {
@@ -610,22 +574,10 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             const offerInput = { demandId: d.id, passportId: m.id, offeredQuantityT: o.offeredQuantityT, providerId: user.email, ...(o.pricePerT === undefined ? {} : { pricePerT: number(o.pricePerT, 'price per tonne', true) }) };
             result = action === 'addOfferAction' ? engine.addOfferAction(offerInput) : engine.saveOfferDraftAction(offerInput);
             if (action === 'addOfferAction') {
-              const providerUserId = datasetModel.ownerId(m.id) || datasetModel.ownerId(m.projectId) || user.id;
-              const receiverUserId = datasetModel.ownerId(d.receiverId) || datasetModel.ownerId(d.id) || (user.receiverId && d.receiverId === user.receiverId ? user.id : null) || user.id;
-              if (providerUserId && receiverUserId) {
-                negotiationModel.ensure(result.id, providerUserId, receiverUserId, result.createdAt);
-                if (m.allowNegotiation === false || m.isQuickPublished) {
-                  negotiationModel.createProposal({
-                    offerId: result.id,
-                    proposedBy: 'provider',
-                    quantityT: offerInput.offeredQuantityT,
-                    pricePerT: offerInput.pricePerT ?? (m.pricePerT || 0),
-                    destination: d.location || 'Receiving facility',
-                    slotId: 'unscheduled',
-                    createdAt: result.createdAt,
-                  });
-                }
-              }
+              const providerUserId = datasetModel.ownerId(m.id);
+              const receiverUserId = datasetModel.ownerId(d.receiverId);
+              requireThat(providerUserId && receiverUserId && providerUserId !== receiverUserId, 'You cannot negotiate an offer with your own workspace.', 409);
+              negotiationModel.ensure(result.id, providerUserId, receiverUserId, result.createdAt);
             }
             break;
           }
@@ -716,17 +668,14 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             const { offer, demand, material, participantRole } = negotiationContext(args[0]);
             requireThat(offer.status === 'pending', 'This negotiation is closed.', 409);
             requireThat(!dataset.bookings.some(booking => booking.offerId === offer.id && booking.status !== 'cancelled'), 'An order has already been created for this offer.', 409);
-            requireThat(material.allowNegotiation !== false && !material.isQuickPublished, 'This material has fixed terms and cannot be negotiated. Please accept or decline the offer directly.', 409);
+            requireThat(material.allowNegotiation !== false && !material.isQuickPublished, 'This fixed-terms offer does not allow counter-proposals.', 409);
             const terms = args[1];
             requireThat(terms && typeof terms === 'object' && !Array.isArray(terms), 'Invalid proposal terms.');
             const quantityT = number(terms.quantityT, 'quantity');
             const pricePerT = number(terms.pricePerT, 'price per tonne', true);
             requireThat(pricePerT > 0, 'Final Terms require a price greater than zero.');
-            const rawDestination = typeof terms.destination === 'string' && terms.destination.trim() ? text(terms.destination, 'destination', 250) : demand.location;
-            const destination = rawDestination || demand.location || 'Receiving facility';
-            if (!offer.auctionId && demand.location) {
-              requireThat(destination.trim().toLowerCase() === demand.location.trim().toLowerCase(), 'The final destination must match the receiver request.', 409);
-            }
+            const destination = text(terms.destination, 'destination', 250);
+            if (!offer.auctionId && demand.location?.trim()) requireThat(destination.trim().toLowerCase() === demand.location.trim().toLowerCase(), 'The final destination must match the receiver request.', 409);
 
             let slotId = typeof terms.slotId === 'string' ? terms.slotId.trim() : '';
             if (slotId && slotId !== 'unscheduled') {
@@ -746,8 +695,8 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               slotId = 'unscheduled';
             }
 
-            const committedMaterialT = dataset.bookings.filter(booking => booking.materialId === material.id && booking.status !== 'cancelled' && booking.offerId !== offer.id).reduce((sum, booking) => sum + booking.tonnesT, 0) + (auctionService?.reservedT(material.id, offer.auctionId) ?? 0);
-            const committedDemandT = dataset.bookings.filter(booking => booking.demandId === demand.id && booking.status !== 'cancelled' && booking.offerId !== offer.id).reduce((sum, booking) => sum + booking.tonnesT, 0);
+            const committedMaterialT = dataset.bookings.filter(booking => booking.materialId === material.id && booking.status !== 'cancelled').reduce((sum, booking) => sum + booking.tonnesT, 0) + (auctionService?.reservedT(material.id, offer.auctionId) ?? 0);
+            const committedDemandT = dataset.bookings.filter(booking => booking.demandId === demand.id && booking.status !== 'cancelled').reduce((sum, booking) => sum + booking.tonnesT, 0);
             requireThat(quantityT <= material.quantityT - committedMaterialT + 1e-9, 'The proposed quantity exceeds available material inventory.', 409);
             requireThat(quantityT <= demand.requiredT - committedDemandT + 1e-9, 'The proposed quantity exceeds remaining demand.', 409);
 
@@ -777,7 +726,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               const materialAvailableT = material.quantityT - dataset.bookings.filter(item => item.materialId === material.id && item.status !== 'cancelled').reduce((sum, item) => sum + item.tonnesT, 0) - (auctionService?.reservedT(material.id, offer.auctionId) ?? 0);
               const demandRemainingT = demand.requiredT - dataset.bookings.filter(item => item.demandId === demand.id && item.status !== 'cancelled').reduce((sum, item) => sum + item.tonnesT, 0);
 
-              if (!offer.auctionId && demand.location && proposal.destination.trim().toLowerCase() !== demand.location.trim().toLowerCase()) {
+              if (!offer.auctionId && proposal.destination?.trim().toLowerCase() !== demand.location?.trim().toLowerCase()) {
                 capacityIssue = 'The receiver destination changed. Propose a new Final Terms version.';
               } else if (proposal.quantityT > materialAvailableT + 1e-9 || proposal.quantityT > demandRemainingT + 1e-9) {
                 capacityIssue = 'Material or demand quantity changed. Propose a new Final Terms version.';

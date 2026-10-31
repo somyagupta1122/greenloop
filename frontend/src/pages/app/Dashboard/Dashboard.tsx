@@ -11,6 +11,7 @@ import StatusBadge from "@/components/greenloop/StatusBadge";
 import Badge from "@/components/ui/badge/Badge";
 import { ambientMedia, materialMediaFor, projectMediaFor } from "@/config/appMedia";
 import { useAuth } from "@/context/AuthContext.helpers";
+import ProviderIntelligenceSuite from "@/components/provider/ProviderIntelligenceSuite";
 import { slotLedger, computeMaterialLedger } from "@shared/domain/capacity";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
 import { formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
@@ -28,9 +29,6 @@ ProjectRecoveryChart,
 ReceiverCapacityChart,
 RecoveryFlowChart,
 } from "../Reports";
-import ProviderSmartChatbot from "@/components/greenloop/ProviderSmartChatbot";
-import SmartPriceAdvisor from "@/components/greenloop/SmartPriceAdvisor";
-import ProviderAnalyticsView from "@/components/greenloop/ProviderAnalyticsView";
 
 /**
  * One Dashboard per workspace. Merges the former Reports page and Operations
@@ -191,7 +189,7 @@ function NeedsAttention<T extends { id: string; title: string; action: string; t
   );
 }
 
-function ProviderActionToolbar({ onSelectTab }: { onSelectTab?: (tab: string) => void }) {
+function ProviderActionToolbar() {
   return (
     <div className="mb-5 flex flex-wrap items-center gap-3">
       <Link
@@ -201,36 +199,6 @@ function ProviderActionToolbar({ onSelectTab }: { onSelectTab?: (tab: string) =>
         <span className="text-base leading-none text-[#00e599]">+</span>
         Intake New Asset
       </Link>
-      {onSelectTab && (
-        <button
-          type="button"
-          onClick={() => onSelectTab("assistant")}
-          className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-emerald-800 shadow-2xs transition hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-[#16291d] dark:text-emerald-300 dark:hover:bg-[#1d3525]"
-        >
-          <span>🤖</span>
-          Smart Assistant
-        </button>
-      )}
-      {onSelectTab && (
-        <button
-          type="button"
-          onClick={() => onSelectTab("pricing")}
-          className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-50 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-emerald-800 shadow-2xs transition hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-[#16291d] dark:text-emerald-300 dark:hover:bg-[#1d3525]"
-        >
-          <span>💡</span>
-          Smart Price Advisor
-        </button>
-      )}
-      {onSelectTab && (
-        <button
-          type="button"
-          onClick={() => onSelectTab("analytics")}
-          className="inline-flex items-center gap-2 rounded-xl border border-steel-300 bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-steel-700 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#132218] dark:text-white dark:hover:bg-[#182b1f]"
-        >
-          <span>📊</span>
-          Provider Analytics
-        </button>
-      )}
       <Link
         to="/app/market-demand"
         className="inline-flex items-center gap-2 rounded-xl border border-steel-300 bg-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-steel-700 shadow-2xs transition hover:bg-steel-50 dark:border-steel-700 dark:bg-[#132218] dark:text-white dark:hover:bg-[#182b1f]"
@@ -249,7 +217,7 @@ function ProviderActionToolbar({ onSelectTab }: { onSelectTab?: (tab: string) =>
   );
 }
 
-function ProviderInventoryCommercialLedger({ dataset, onSelectTab }: { dataset: ProviderProps["dataset"]; onSelectTab?: (tab: string) => void }) {
+function ProviderInventoryCommercialLedger({ dataset }: { dataset: ProviderProps["dataset"] }) {
   const { totalAssetVolumeT, committedVolumeT, committedPercent, unreservedSurplusT, surplusEstimatedValueINR } = useMemo(() => {
     let totalAssetVolumeT = 0;
     let committedVolumeT = 0;
@@ -292,23 +260,12 @@ function ProviderInventoryCommercialLedger({ dataset, onSelectTab }: { dataset: 
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          {onSelectTab && (
-            <button
-              type="button"
-              onClick={() => onSelectTab("pricing")}
-              className="text-xs font-bold text-emerald-700 hover:text-emerald-800 dark:text-[#00e599] flex items-center gap-1"
-            >
-              <span>💡</span> Smart Price Advisor →
-            </button>
-          )}
-          <Link
-            to="/app/materials"
-            className="text-xs font-bold text-loop-700 underline hover:text-loop-800 dark:text-[#B7F34A]"
-          >
-            View Full Materials Ledger →
-          </Link>
-        </div>
+        <Link
+          to="/app/materials"
+          className="text-xs font-bold text-loop-700 underline hover:text-loop-800 dark:text-[#B7F34A]"
+        >
+          View Full Materials Ledger →
+        </Link>
       </div>
 
       <div className="grid grid-cols-1 divide-y divide-steel-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0 dark:divide-steel-800">
@@ -515,7 +472,6 @@ function ProviderDashboard() {
   const { dataset, holdBookings, upcomingBookings, dispatchTasks, proposalsTasks, gateTasks } = useProviderDashboardData();
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(searchParams.get("tab") ?? "overview");
-  const [advisorMaterialId, setAdvisorMaterialId] = useState<string | undefined>(undefined);
 
   const flowSurveyed = dataset.materials.reduce((total, material) => total + material.quantityT, 0);
   const flowVerified = dataset.verifications.filter((record) => record.status === "verified").reduce((total, record) => total + record.acceptedT, 0);
@@ -544,126 +500,20 @@ function ProviderDashboard() {
         description="Live view of your material, demand, deliveries and recovery — with the analytics that answer what to do next."
       />
 
-      <div className="mb-6 flex flex-wrap gap-1 rounded-2xl border border-[#e4e0d6] bg-[#f9f8f4] p-1.5 shadow-xs dark:border-steel-800 dark:bg-[#111e16] sm:w-max">
-        <button
-          type="button"
-          onClick={() => setActiveTab("overview")}
-          className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${
-            activeTab === "overview"
-              ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20"
-              : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"
-          }`}
-        >
-          Overview
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("assistant")}
-          className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none flex items-center gap-1.5 ${
-            activeTab === "assistant"
-              ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20"
-              : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"
-          }`}
-        >
-          <span>🤖</span> Smart Assistant
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("pricing")}
-          className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none flex items-center gap-1.5 ${
-            activeTab === "pricing"
-              ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20"
-              : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"
-          }`}
-        >
-          <span>💡</span> Price Advisor
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("analytics")}
-          className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none flex items-center gap-1.5 ${
-            activeTab === "analytics"
-              ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20"
-              : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"
-          }`}
-        >
-          <span>📊</span> Provider Analytics
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("bookings")}
-          className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${
-            activeTab === "bookings"
-              ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20"
-              : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"
-          }`}
-        >
-          Bookings
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("deliveries")}
-          className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${
-            activeTab === "deliveries"
-              ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20"
-              : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"
-          }`}
-        >
-          Deliveries
-        </button>
+      <div className="mb-6 flex gap-1 rounded-2xl border border-[#e4e0d6] bg-[#f9f8f4] p-1.5 shadow-xs dark:border-steel-800 dark:bg-[#111e16] sm:w-max">
+        <button type="button" onClick={() => setActiveTab("overview")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "overview" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Overview</button>
+        <button type="button" onClick={() => setActiveTab("intelligence")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "intelligence" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Smart Tools</button>
+        <button type="button" onClick={() => setActiveTab("bookings")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "bookings" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Bookings</button>
+        <button type="button" onClick={() => setActiveTab("deliveries")} className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-200 sm:flex-none ${activeTab === "deliveries" ? "bg-[#1f422e] text-white shadow-sm border border-emerald-500/20" : "text-steel-600 hover:text-ink-900 hover:bg-white/60 dark:text-steel-400 dark:hover:text-white dark:hover:bg-white/5"}`}>Deliveries</button>
       </div>
+
+      {activeTab === "intelligence" && <ProviderIntelligenceSuite />}
 
       {activeTab === "overview" && (
         <>
-          <ProviderActionToolbar onSelectTab={setActiveTab} />
+          <ProviderActionToolbar />
 
-          {/* Smart Provider Copilot & Price Advisor Showcase Card */}
-          <section className="mb-5 overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-r from-[#0d2216] via-[#133221] to-[#1c472f] p-4 text-white shadow-sm sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="max-w-xl">
-                <div className="flex items-center gap-2">
-                  <span className="flex size-7 items-center justify-center rounded-lg bg-[#00e599]/20 text-[#00e599] text-sm">
-                    ✨
-                  </span>
-                  <span className="font-archivo text-xs font-bold uppercase tracking-wider text-[#00e599]">
-                    New Provider Intelligence Suite
-                  </span>
-                </div>
-                <h2 className="mt-1 font-archivo text-lg font-bold tracking-tight text-white sm:text-xl">
-                  Conversational Listings, Empirical Price Advisor &amp; Real Analytics
-                </h2>
-                <p className="mt-1 text-xs text-emerald-200/80 leading-relaxed">
-                  Manage inventory conversationally, price materials defensibly using CPWD DSR benchmarks, and view live circular demand insights.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("assistant")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#00e599] px-4 py-2 text-xs font-bold uppercase tracking-wider text-black shadow-sm transition hover:bg-[#1ceba4]"
-                >
-                  <span>🤖</span> Launch Assistant
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("pricing")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xs transition hover:bg-white/20"
-                >
-                  <span>💡</span> Price Advisor
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("analytics")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white shadow-2xs transition hover:bg-white/20"
-                >
-                  <span>📊</span> Analytics
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <ProviderInventoryCommercialLedger dataset={dataset} onSelectTab={setActiveTab} />
+          <ProviderInventoryCommercialLedger dataset={dataset} />
 
           <OperationalPriorityQueue
             dispatchTasks={dispatchTasks}
@@ -757,31 +607,6 @@ function ProviderDashboard() {
         <EventLog events={dataset.events} limit={6} />
       </section>
         </>
-      )}
-
-      {activeTab === "assistant" && (
-        <ProviderSmartChatbot
-          onOpenPriceAdvisor={(matId) => {
-            setAdvisorMaterialId(matId);
-            setActiveTab("pricing");
-          }}
-          fullScreen={true}
-        />
-      )}
-
-      {activeTab === "pricing" && (
-        <SmartPriceAdvisor
-          initialMaterialId={advisorMaterialId}
-        />
-      )}
-
-      {activeTab === "analytics" && (
-        <ProviderAnalyticsView
-          onOpenPriceAdvisor={(matId) => {
-            setAdvisorMaterialId(matId);
-            setActiveTab("pricing");
-          }}
-        />
       )}
 
       {activeTab === "bookings" && <Bookings />}
