@@ -86,14 +86,20 @@ export function createSnapshotModels(context) {
 
   const negotiationModel = {
     ensure(offerId, providerUserId, receiverUserId, createdAt) {
-      const exists = rows('negotiations').some(r => r.offer_id === offerId);
-      if (!exists) {
+      // Keep the conversation keyed to the offer's current owners. Data
+      // imports/restores can leave stale participant IDs behind, and a no-op
+      // ensure would make the thread invisible in both inboxes.
+      const existing = rows('negotiations').find(r => r.offer_id === offerId);
+      if (!existing) {
         rows('negotiations').push({
           offer_id: offerId,
           provider_user_id: providerUserId,
           receiver_user_id: receiverUserId,
           created_at: createdAt,
         });
+      } else if (existing.provider_user_id !== providerUserId || existing.receiver_user_id !== receiverUserId) {
+        existing.provider_user_id = providerUserId;
+        existing.receiver_user_id = receiverUserId;
       }
     },
     participant(offerId, userId) {
@@ -114,9 +120,9 @@ export function createSnapshotModels(context) {
       rows('negotiation_messages').push(row);
       return messageFromRow(row);
     },
-    messagesFor(offerId) {
+    messagesFor(offerId, participantIds) {
       return rows('negotiation_messages')
-        .filter(r => r.offer_id === offerId)
+        .filter(r => r.offer_id === offerId && (!participantIds || participantIds.has(r.sender_user_id)))
         .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
         .map(messageFromRow);
     },
@@ -178,7 +184,7 @@ export function createSnapshotModels(context) {
     listForUser(userId, offers) {
       const permittedIds = new Map(offers.map(offer => [offer.id, offer.status]));
       const rowsList = rows('negotiations').filter(r => r.provider_user_id === userId || r.receiver_user_id === userId);
-      return rowsList.flatMap(({ offer_id: offerId }) => {
+      return rowsList.flatMap(({ offer_id: offerId, provider_user_id: providerUserId, receiver_user_id: receiverUserId }) => {
         const offerStatus = permittedIds.get(offerId);
         if (!offerStatus) return [];
         const proposals = this.proposalsFor(offerId);
@@ -187,7 +193,7 @@ export function createSnapshotModels(context) {
           : offerStatus === 'withdrawn' ? 'withdrawn'
             : offerStatus === 'accepted' ? 'confirmed'
               : current?.status ?? 'negotiating';
-        return [{ offerId, status, messages: this.messagesFor(offerId), proposals }];
+        return [{ offerId, status, messages: this.messagesFor(offerId, new Set([providerUserId, receiverUserId])), proposals }];
       });
     },
   };
