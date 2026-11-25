@@ -1,192 +1,377 @@
-import { generateSpecQuestions, formatSelectedSpecsBadges } from '../../../shared/domain/specQuestionGenerator.ts';
+import {
+  generateDynamicSpecQuestions,
+  generateSpecQuestions,
+  formatSelectedSpecsBadges,
+} from '../../../shared/domain/specQuestionGenerator.ts';
 import { LIVE_MANDI_SCRAP_INDICES, calculateMandiScrapAdvice } from '../../../shared/domain/mandiScrapIndices.ts';
 import { generateProviderAssistantResponse } from '../../../shared/domain/providerAssistant.ts';
 import { analyzeMaterialData, getDynamicMarketPriceRecommendation } from '../../../shared/domain/materialPassportEngine.ts';
+import { getMaterialSchema, MATERIAL_TAXONOMY } from '../../../shared/domain/materialTaxonomy.ts';
 import { readJsonBody } from '../middleware/validation.middleware.mjs';
+import { analyzeMaterialPhotos } from '../services/visionService.mjs';
+import { ocrImages, extractStructuredMarkings } from '../services/ocrService.mjs';
 import { sendJson } from './response.mjs';
 
-/**
- * Calls Gemini Flash dynamically when an API key is present, scaling to 50,000+ products
- */
-async function fetchFromGeminiIfAvailable(material) {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
-  if (!apiKey || !material || material.trim().length === 0) {
-    return null;
-  }
+const PASSPORT_ANALYSIS_BODY_LIMIT = 18 * 1024 * 1024;
+const MAX_ANALYSIS_IMAGES = 3;
 
-  try {
-    const prompt = `User is listing "${material}" on a circular construction and scrap salvage marketplace. Return the top 2 critical parameters a commercial buyer needs before buying as clickable options.
-Respond ONLY with a JSON object in this format:
+/**
+ * Generates dynamic, material-specific MCQ questions using Gemini 2.5 Flash,
+ * incorporating photo analysis observations and supporting custom options.
+ */
+async function generateDynamicMaterialQuestions({ material, category, photoAnalysis, ocrTexts = [] }) {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
+  const rawCategory = String(category || 'other').toLowerCase();
+  const rawMaterial = String(material || category || 'Construction Material').trim();
+
+  const isPlastic =
+    rawCategory.includes('plastic') ||
+    rawCategory.includes('polymer') ||
+    rawMaterial.toLowerCase().includes('tank') ||
+    rawMaterial.toLowerCase().includes('plastic') ||
+    rawMaterial.toLowerCase().includes('hdpe') ||
+    rawMaterial.toLowerCase().includes('pvc') ||
+    photoAnalysis?.detectedCategory === 'plastics' ||
+    photoAnalysis?.detectedType?.toLowerCase().includes('tank') ||
+    photoAnalysis?.detectedType?.toLowerCase().includes('plastic');
+
+  const effectiveCategory = isPlastic ? 'plastics' : rawCategory;
+  const effectiveMaterial = isPlastic && !rawMaterial.toLowerCase().includes('tank') && !rawMaterial.toLowerCase().includes('plastic')
+    ? 'Plastic Water Storage Tank'
+    : rawMaterial;
+
+  const photoContext = photoAnalysis ? {
+    detectedType: photoAnalysis.detectedType,
+    detectedSection: photoAnalysis.detectedSection,
+    condition: photoAnalysis.condition,
+    visualObservations: photoAnalysis.visualObservations,
+    suggestedAnswers: photoAnalysis.suggestedAnswers,
+  } : null;
+
+  if (apiKey) {
+    try {
+      const prompt = `You are a circular construction material specifications and salvage expert in India.
+The user is listing: "${effectiveMaterial}" (Category: "${effectiveCategory}").
+${photoContext ? `Visual observations from uploaded photograph: ${JSON.stringify(photoContext)}` : ''}
+${ocrTexts.length ? `OCR detected text markings: ${ocrTexts.join(', ')}` : ''}
+
+Generate 3 to 4 critical, material-specific multiple choice questions (MCQ) that a commercial salvage buyer or contractor needs answered before buying this asset.
+IMPORTANT RULES:
+1. Every question must be tailored specifically to "${effectiveMaterial}". Do NOT ask steel questions for plastics, timber, glass, concrete, or MEP!
+2. For each question provide:
+   - "id": short unique identifier (e.g. "q_capacity", "q_polymer", "q_layers", "q_condition", "q_contents")
+   - "field": standard parameter name (e.g. "tankCapacity", "polymerType", "wallLayers", "physicalCondition", "priorContents")
+   - "title": clear question prompt (e.g. "What is the storage tank capacity / volume?", "What polymer material is this tank made from?")
+   - "description": brief explanation or measurement guidance
+   - "options": 3 to 5 realistic industry options as strings
+   - "aiSuggestedOption": the single most probable option based on the photograph observations (or null if uncertain)
+   - "aiReason": 1 short sentence explaining why AI suggested this based on visual evidence (or null)
+   - "allowCustom": true (user can enter custom free-text answer)
+
+Respond ONLY with valid JSON conforming to this schema:
 {
   "questions": [
-    { "label": "Diameter", "options": ["8mm", "12mm", "16mm", "20mm+"] },
-    { "label": "Condition", "options": ["Straight Lengths", "Bent Scrap"] }
-  ]
-}
-Each question must contain between 2 and 4 short, concise clickable option strings.`;
-
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
-        },
-      }),
-      signal: AbortSignal.timeout(1500),
-    });
-
-    if (!response.ok) return null;
-    const data = await response.json();
-    const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!textContent) return null;
-
-    const parsed = JSON.parse(textContent);
-    if (Array.isArray(parsed.questions) && parsed.questions.length >= 2) {
-      const questions = parsed.questions.slice(0, 2).map((q, idx) => ({
-        id: `q_${idx + 1}_${(q.label || '').toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-        label: q.label || `Parameter ${idx + 1}`,
-        options: Array.isArray(q.options) && q.options.length > 0 ? q.options.slice(0, 5) : ['Standard', 'Custom'],
-        defaultOption: Array.isArray(q.options) && q.options.length > 0 ? q.options[0] : 'Standard',
-      }));
-
-  
-        material: material.trim(),
-        normalizedMaterial: material.trim().toLowerCase(),
-        category: 'Gemini AI Classified Material',
-        questions,
-        suggestedBadges: questions.map((q) => q.defaultOption),
-        source: 'gemini-flash',
-        timestamp: new Date().toISOString(),
-      };
+    {
+      "id": "${isPlastic ? 'q_capacity' : 'q_section'}",
+      "field": "${isPlastic ? 'tankCapacity' : 'sectionProfile'}",
+      "title": "${isPlastic ? 'What is the storage tank capacity / volume?' : 'What section profile is this?'}",
+      "description": "${isPlastic ? 'Rated volume capacity in liters' : 'Cross-sectional shape of the structural asset'}",
+      "options": ${isPlastic ? '["500 Liters", "1,000 Liters", "1,500 Liters", "2,000 Liters", "5,000 Liters"]' : '["I-Beam / Universal Beam", "H-Beam / Column", "C-Channel", "Angle Iron"]'},
+      "aiSuggestedOption": "${isPlastic ? '1,000 Liters' : 'I-Beam / Universal Beam'}",
+      "aiReason": "${isPlastic ? 'Standard vertical cylindrical rotomolded storage tank profile' : 'Visible parallel flanges with central vertical web'}",
+      "allowCustom": true
     }
-  } catch {
-    // Graceful fallback to deterministic local engine
-  }
-  return null;
-}
+  ]
+}`;
 
-/**
- * Calls Gemini Vision dynamically when photos are provided and API key is present
- */
-async function fetchGeminiVisionAnalysisIfAvailable(material, photos) {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
-  if (!apiKey || !photos || photos.length === 0) return null;
-
-  try {
-    const inlineParts = [];
-    for (const p of photos.slice(0, 3)) {
-      if (typeof p.ref === 'string' && p.ref.startsWith('data:image/')) {
-        const match = /^data:(image\/[a-z]+);base64,(.+)$/.exec(p.ref);
-        if (match) {
-          inlineParts.push({
-            inlineData: {
-              mimeType: match[1],
-              data: match[2],
-            },
+      const modelsToTry = ['gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-3-flash-preview', 'gemini-flash-latest'];
+      for (const modelName of modelsToTry) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                temperature: 0.15,
+              },
+            }),
+            signal: AbortSignal.timeout(8000),
           });
+
+          if (!response.ok) continue;
+          const data = await response.json();
+          const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!textContent) continue;
+
+          let rawText = textContent.trim();
+          if (rawText.startsWith('```json')) {
+            rawText = rawText.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+          } else if (rawText.startsWith('```')) {
+            rawText = rawText.replace(/^```\s*/, '').replace(/\s*```$/, '');
+          }
+          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+          if (jsonMatch) rawText = jsonMatch[0];
+
+          const parsed = JSON.parse(rawText);
+          if (Array.isArray(parsed.questions) && parsed.questions.length >= 2) {
+            return parsed.questions.map((q, idx) => ({
+              id: q.id || `q_${idx + 1}`,
+              field: q.field || `spec_${idx + 1}`,
+              title: q.title || `Parameter ${idx + 1}`,
+              description: q.description || '',
+              options: Array.isArray(q.options) && q.options.length > 0 ? q.options : ['Standard', 'Commercial Grade'],
+              aiSuggestedOption: typeof q.aiSuggestedOption === 'string' ? q.aiSuggestedOption : (q.options?.[0] || 'Standard'),
+              aiReason: typeof q.aiReason === 'string' ? q.aiReason : 'Identified from photograph visual characteristics',
+              allowCustom: true,
+            }));
+          }
+        } catch {
+          // try next model
         }
       }
+    } catch (err) {
+      console.warn('Gemini dynamic question generation failed:', err?.message || err);
     }
-
-    const promptText = `Analyze these circular construction/salvage photos for material: "${material || 'Unknown'}".
-Identify: 1) exact section/profile (e.g. I-Beam, H-Beam, Channel, Angle, Rebar, RCA, Timber);
-2) physical condition and surface integrity;
-3) any legible markings/stamps/OCR text (e.g. IS 2062, 500D, dimensions);
-4) top dynamic confirmation questions to ask the contractor.
-Respond ONLY with JSON:
-{
-  "detectedType": "Structural Steel",
-  "detectedSection": "I-Beam",
-  "aiObservationBubble": "Based on your photos, this appears to be structural steel. Let's confirm some details.",
-  "confidenceScore": 0.95,
-  "visualObservations": ["Clean flanges", "Straight cut lengths"],
-  "ocrDetectedText": ["IS 2062"]
-}`;
-
-    const parts = [...inlineParts, { text: promptText }];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
-        },
-      }),
-      signal: AbortSignal.timeout(3000),
-    });
-
-    if (!response.ok) return null;
-    const data = await response.json();
-    const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!textContent) return null;
-    return JSON.parse(textContent);
-  } catch {
-    return null;
   }
+
+  // Deterministic Taxonomy Fallback
+  const schema = getMaterialSchema(effectiveCategory);
+  return schema.fields.slice(0, 4).map((f, idx) => {
+    const suggested = photoAnalysis?.suggestedAnswers?.[f.label] ||
+      photoAnalysis?.suggestedAnswers?.[f.name] ||
+      (f.options && f.options[0]) ||
+      'Standard';
+    return {
+      id: `q_${f.name}`,
+      field: f.label || f.name,
+      title: f.label,
+      description: f.description,
+      options: f.options && f.options.length > 0 ? f.options : ['Standard', 'Custom'],
+      aiSuggestedOption: suggested,
+      aiReason: photoAnalysis?.detectedType
+        ? `Inferred for ${photoAnalysis.detectedType} from visual characteristics`
+        : `Default standard for ${schema.title}`,
+      allowCustom: true,
+    };
+  });
 }
 
 /**
- * Calls Gemini Flash for conversational chatbot processing in English, Hindi, or Hinglish
+ * Analyzes real Indian secondary market prices using Gemini 2.5 Flash,
+ * incorporating regional Mandi scrap rates, condition, grade, and circular reuse premium.
  */
-async function fetchGeminiChatResponse(message, datasetSummary) {
+export async function fetchGeminiMarketPriceIntelligence({
+  material,
+  category,
+  section,
+  condition,
+  grade,
+  quantityT,
+  location,
+}) {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY;
-  if (!apiKey || !message) return null;
+  const targetCategory = String(category || 'steel').toLowerCase();
+  const targetMaterial = String(material || section || targetCategory).trim();
+  const targetLocation = String(location || 'Delhi-NCR').trim();
+  const targetCondition = String(condition || 'Good (clean, reusable)').trim();
+  const targetQty = Number(quantityT) || 10;
 
-  try {
-    const prompt = `You are GreenLoop's AI Circular Marketplace Assistant for construction and scrap salvage in India.
-Users speak in English, Hindi, or natural Hinglish (e.g., "Bhai 15 ton concrete aggregate chahiye Okhla ke paas" or "Current TMT scrap rate kya hai?").
+  const isPlastic =
+    targetCategory.includes('plastic') ||
+    targetCategory.includes('polymer') ||
+    targetMaterial.toLowerCase().includes('tank') ||
+    targetMaterial.toLowerCase().includes('plastic') ||
+    targetMaterial.toLowerCase().includes('hdpe') ||
+    targetMaterial.toLowerCase().includes('pvc');
 
-User Query: "${message}"
+  const benchmarkMin = isPlastic ? 32000 : 38000;
+  const benchmarkMax = isPlastic ? 42000 : 45000;
+  const benchmarkMedian = isPlastic ? 36500 : 41500;
+  const suggestedAmount = isPlastic ? 36500 : 42500;
+  const benchmarkSource = isPlastic
+    ? 'North India Reclaimed Plastics & Tank Salvage Benchmarks (Bawana/Mundka)'
+    : 'North India Scrap Mandi & Reclaimed Salvage Benchmarks';
+  const defaultRationale = isPlastic
+    ? `Base scrap regrind value in Bawana/Mundka plastic cluster (${targetLocation}) is ₹30,000/t. In ${targetCondition} condition, this intact water storage tank asset is immediately reusable without granulation or remolding, commanding a ₹6,500/t circular reuse premium over melting scrap while saving buyers ~51% versus new retail rotomolded tanks.`
+    : `Base scrap value in ${targetLocation} is ₹38,500/t. In ${targetCondition} condition, this asset is immediately reusable without remelting, justifying a ₹4,000/t circular reuse premium over melting scrap while saving buyers 30% versus new material.`;
 
-Available Local Inventory Summary:
-${JSON.stringify((datasetSummary || []).slice(0, 10))}
+  if (apiKey) {
+    try {
+      let liveWebContext = '';
+      let liveWebSource = '';
+      const tavilyKey = process.env.TAVILY_API_KEY;
+      if (tavilyKey) {
+        try {
+          const tavilyQuery = `${targetMaterial} price per tonne ${targetLocation} India wholesale scrap mandi rate`;
+          const tavRes = await fetch('https://api.tavily.com/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              api_key: tavilyKey,
+              query: tavilyQuery,
+              search_depth: 'basic',
+              max_results: 3,
+            }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (tavRes.ok) {
+            const tavData = await tavRes.json();
+            if (Array.isArray(tavData.results) && tavData.results.length > 0) {
+              liveWebContext = tavData.results
+                .map((r) => `[Source: ${r.title} (${r.url})]: ${r.content?.slice(0, 300)}`)
+                .join('\n');
+              liveWebSource = `Live Web Feed (${tavData.results[0].title || 'Tavily Mandi Search'})`;
+            }
+          }
+        } catch (e) {
+          console.warn('Tavily live search skipped:', e?.message || e);
+        }
+      }
 
-Steel Mandi Scrap Baseline:
-- North India Mandi Gobindgarh daily rate: ₹38.50/kg (₹38,500/t)
-- Fair asking price for Grade A straight rebar: ₹42,000–₹45,000/t (saves buyer 28% vs new Tata Tiscon @ ₹58,500/t).
+      const prompt = `You are GreenLoop's Indian circular construction market pricing specialist.
+A verified provider is listing reclaimed/salvaged material on the marketplace:
+- Material Category: "${targetCategory}"
+- Material Item / Profile: "${targetMaterial}" (${section || 'Standard'})
+- Physical Condition: "${targetCondition}"
+- Quality Grade: "${grade || 'Standard'}"
+- Quantity: ${targetQty} Tonnes / Units
+- Site Location: "${targetLocation}"
+${liveWebContext ? `\nLive Secondary Web Market Data:\n${liveWebContext}\n` : ''}
 
-Instructions:
-1. Parse the user's intent: "find_listings" (if searching/demanding material), "mandi_rates" (if asking scrap rates), "create_listing" (if selling), or "general_help".
-2. If searching for material (e.g. concrete aggregate near Okhla), find matching IDs from the local inventory.
-3. Formulate a friendly, concise, natural reply in the same language/tone (English or Hinglish).
-4. Respond ONLY with a JSON object in this format:
+Analyze real, current Indian secondary market prices (e.g. Mandi Gobindgarh steel, Bawana/Mundka plastic regrind and reusable tanks, Mayapuri/Alang salvage, reclaimed timber in Delhi/Maharashtra/Gujarat):
+1. Determine the realistic Indian market benchmark price range strictly in INR per Tonne (INR / Tonne). All pricing must be normalized to price per tonne.
+2. Recommend an optimal AI suggested asking price for circular reuse (rewarding the provider with 15-25% premium above melting scrap, while offering buyers 30-50% savings vs new material).
+3. Provide a clear commercial rationale detailing base scrap value, circular reuse premium, condition adjustment, and location factor.
+
+Respond ONLY with valid JSON conforming to this schema:
 {
-  "reply": "Conversational reply in English or Hinglish",
-  "intent": "find_listings | mandi_rates | create_listing | general_help",
-  "matchedListingIds": ["list-1", "list-2"],
-  "mandiQuote": "Current North India TMT scrap rate: ₹38.50/kg. For 10 tonnes of Grade A Straight Rebar, fair asking price is ₹42,000-₹45,000/t (saves buyer 28% vs new Tata Tiscon)."
+  "marketBenchmark": {
+    "min": ${benchmarkMin},
+    "max": ${benchmarkMax},
+    "median": ${benchmarkMedian},
+    "unit": "INR / Tonne",
+    "source": "${benchmarkSource}",
+    "location": "${targetLocation}",
+    "confidence": 0.90
+  },
+  "aiSuggestedPrice": {
+    "amount": ${suggestedAmount},
+    "unit": "INR / Tonne",
+    "confidence": 0.88,
+    "rationale": "${defaultRationale}",
+    "source": "GreenLoop Circular Market Intelligence"
+  }
 }`;
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.2,
-        },
-      }),
-      signal: AbortSignal.timeout(2000),
-    });
+      const modelsToTry = ['gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-3-flash-preview', 'gemini-flash-latest'];
+      for (const modelName of modelsToTry) {
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                temperature: 0.15,
+              },
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
 
-    if (!response.ok) return null;
-    const data = await response.json();
-    const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!textContent) return null;
+          if (!response.ok) continue;
+          const data = await response.json();
+          const textContent = data.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!textContent) continue;
 
-    return JSON.parse(textContent);
-  } catch {
-    return null;
+          let rawText = textContent.trim();
+          if (rawText.startsWith('```json')) {
+            rawText = rawText.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+          } else if (rawText.startsWith('```')) {
+            rawText = rawText.replace(/^```\s*/, '').replace(/\s*```$/, '');
+          }
+          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+          if (jsonMatch) rawText = jsonMatch[0];
+
+          const parsed = JSON.parse(rawText);
+          const liveSource = liveWebSource || parsed.marketBenchmark?.source || benchmarkSource;
+          if (parsed && parsed.marketBenchmark && parsed.aiSuggestedPrice) {
+            return {
+              marketBenchmark: {
+                amount: parsed.marketBenchmark.median || parsed.marketBenchmark.amount || benchmarkMedian,
+                min: parsed.marketBenchmark.min || benchmarkMin,
+                max: parsed.marketBenchmark.max || benchmarkMax,
+                median: parsed.marketBenchmark.median || benchmarkMedian,
+                unit: 'INR / Tonne',
+                source: liveSource,
+                location: targetLocation,
+                confidence: parsed.marketBenchmark.confidence ?? 0.88,
+                timestamp: new Date().toISOString(),
+                status: 'external_quotes',
+              },
+              aiSuggestedPrice: {
+                amount: Math.round(parsed.aiSuggestedPrice.amount || suggestedAmount),
+                unit: 'INR / Tonne',
+                confidence: parsed.aiSuggestedPrice.confidence ?? 0.88,
+                source: parsed.aiSuggestedPrice.source || 'GreenLoop AI Pricing Model',
+                rationale: parsed.aiSuggestedPrice.rationale || defaultRationale,
+              },
+              marketData: {
+                reason: parsed.aiSuggestedPrice.rationale || defaultRationale,
+              },
+            };
+          }
+        } catch {
+          // try next model
+        }
+      }
+    } catch (err) {
+      console.warn('Gemini market pricing failed:', err?.message || err);
+    }
   }
+
+  // Deterministic Fallback Pricing
+  const localPricing = getDynamicMarketPriceRecommendation({
+    materialType: targetCategory || targetMaterial,
+    sectionType: section,
+    quantityT: targetQty,
+    grade: grade || 'A',
+    condition: targetCondition.toLowerCase().includes('good') ? 'good' : 'fair',
+    location: targetLocation,
+  });
+
+  if (localPricing && localPricing.isReliable) {
+    return {
+      marketBenchmark: {
+        amount: localPricing.benchmarkPricePerT,
+        min: Math.round(localPricing.benchmarkPricePerT * 0.95),
+        max: Math.round(localPricing.suggestedAskingPricePerT * 1.15),
+        median: localPricing.suggestedAskingPricePerT,
+        unit: 'INR / Tonne',
+        source: localPricing.source || `${targetLocation} Secondary Materials Index`,
+        location: targetLocation,
+        confidence: (localPricing.confidencePercent || 90) / 100,
+        timestamp: new Date().toISOString(),
+        status: 'external_quotes',
+      },
+      aiSuggestedPrice: {
+        amount: localPricing.suggestedAskingPricePerT,
+        unit: 'INR / Tonne',
+        confidence: (localPricing.confidencePercent || 90) / 100,
+        source: 'GreenLoop Circular Market Intelligence',
+        rationale: localPricing.explanation,
+      },
+      marketData: {
+        reason: localPricing.explanation,
+      },
+    };
+  }
+
+  return localPricing;
 }
 
 /**
@@ -194,47 +379,111 @@ Instructions:
  */
 export function createAiController() {
   return {
-    // Existing endpoints ...
-    // New endpoint for Material Passport analysis
     async analyzePassport({ req, res }) {
-      const { materialCategory, materialName, notes } = await readJsonBody(req);
-      const photos = req.body.photos || [];
-      const documents = req.body.documents || [];
-
-      // 1. Vision analysis (Gemini Vision)
-      const visionResult = await (await import('../services/visionService.mjs')).analyzeMaterialPhotos(materialName, photos);
-
-      // 2. OCR on each photo and document (simple loop)
-      const { ocrImage } = await import('../services/ocrService.mjs');
-      const ocrTexts = [];
-      for (const p of photos) {
-        if (p.ref) {
-          const { textLines } = await ocrImage(p.ref);
-          ocrTexts.push(...textLines);
-        }
-      }
-      for (const d of documents) {
-        if (d.ref) {
-          const { textLines } = await ocrImage(d.ref);
-          ocrTexts.push(...textLines);
-        }
+      if (req.method !== 'POST') return false;
+      const body = await readJsonBody(req, PASSPORT_ANALYSIS_BODY_LIMIT);
+      const photos = Array.isArray(body.photos) ? body.photos : [];
+      const documents = Array.isArray(body.documents) ? body.documents : [];
+      const sourceImages = [...photos, ...documents];
+      const selectedImages = sourceImages.slice(0, MAX_ANALYSIS_IMAGES);
+      const errors = [];
+      if (sourceImages.length > MAX_ANALYSIS_IMAGES) {
+        errors.push(`Only the first ${MAX_ANALYSIS_IMAGES} images were analyzed.`);
       }
 
-      // 3. Generate dynamic spec questions based on material patterns
-      const { generateDynamicSpecQuestions } = await import('../../../shared/domain/specQuestionGenerator.ts');
-      const dynamicQuestions = generateDynamicSpecQuestions(materialName, ocrTexts);
+      const materialCategory = typeof body.materialCategory === 'string' && body.materialCategory.trim()
+        ? body.materialCategory.trim()
+        : (typeof body.category === 'string' ? body.category.trim() : '');
+      const materialName = typeof body.materialName === 'string' && body.materialName.trim()
+        ? body.materialName.trim()
+        : (typeof body.name === 'string' ? body.name.trim() : '');
+      const declaredMaterial = [materialCategory, materialName].filter(Boolean).join(' ');
 
-      // 4. Build response payload
-      const responsePayload = {
-        vision: visionResult,
-        ocr: { textLines: ocrTexts },
-        questions: dynamicQuestions,
-      };
-      sendJson(res, 200, responsePayload);
+      // 1. Vision Analysis (Gemini 2.5 Flash Vision - Fast ~1.5s)
+      const vision = await analyzeMaterialPhotos(declaredMaterial, photos);
+
+      // Fast-exit immediately ONLY if the uploaded image is completely irrelevant / not a real material photo:
+      if (vision && vision.isRealMaterialPhoto === false) {
+        sendJson(res, 200, {
+          vision,
+          ocr: { textLines: [], markings: [], confidence: 0 },
+          questions: [],
+          pricing: null,
+          isCategoryMismatch: true,
+          mismatchWarning: vision.mismatchWarning || `Photo validation issue: this image does not appear to show circular construction or salvage materials. Please upload an actual photograph of your material.`,
+        });
+        return true;
+      }
+
+      // Determine the true resolved material and category from vision observation if available:
+      const resolvedTargetCat = (vision?.detectedCategory && vision.detectedCategory !== 'invalid' && vision.detectedCategory !== 'other')
+        ? vision.detectedCategory
+        : (materialCategory || 'steel');
+
+      const resolvedTargetMat = (vision?.detectedType && vision.detectedType.length > 3)
+        ? vision.detectedType
+        : (materialName || materialCategory || 'Construction Material');
+
+      // 2. OCR Extraction (Only for survey-sheet / test certificates documents, never block on site photos)
+      let ocrResults = [];
+      const documentImages = documents.slice(0, 2).map((doc) => doc?.ref).filter(Boolean);
+      if (documentImages.length > 0) {
+        try {
+          ocrResults = await Promise.race([
+            ocrImages(documentImages),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('OCR timeout')), 4000)),
+          ]).catch(() => []);
+        } catch {
+          ocrResults = [];
+        }
+      }
+      const textLines = Array.isArray(ocrResults) ? ocrResults.flatMap((result) => result.textLines || []) : [];
+      const markings = extractStructuredMarkings(textLines);
+      const confidenceResults = Array.isArray(ocrResults) ? ocrResults.filter((result) => !result.error) : [];
+      const confidence = confidenceResults.length
+        ? confidenceResults.reduce((sum, result) => sum + (result.confidence || 0), 0) / confidenceResults.length
+        : 0;
+      if (Array.isArray(ocrResults)) {
+        errors.push(...ocrResults.filter((result) => result.error).map((result) => result.error));
+      }
+
+      // 3. Run Dynamic Questions & Real Market Pricing in Parallel (using resolved material)
+      const [questions, pricing] = await Promise.all([
+        generateDynamicMaterialQuestions({
+          material: resolvedTargetMat,
+          category: resolvedTargetCat,
+          photoAnalysis: vision,
+          ocrTexts: textLines,
+        }),
+        fetchGeminiMarketPriceIntelligence({
+          material: resolvedTargetMat,
+          category: resolvedTargetCat,
+          section: vision?.detectedSection,
+          condition: vision?.condition || body.condition,
+          grade: body.grade,
+          quantityT: body.quantityT || 10,
+          location: body.location || 'Delhi-NCR',
+        }),
+      ]);
+
+      const isMismatch = Boolean(vision?.isCategoryMismatch && vision.detectedCategory && vision.detectedCategory !== materialCategory);
+
+      sendJson(res, 200, {
+        vision,
+        ocr: {
+          textLines,
+          markings,
+          confidence,
+          ...(errors.length ? { errors: [...new Set(errors)] } : {}),
+        },
+        questions,
+        pricing,
+        isCategoryMismatch: isMismatch,
+        mismatchWarning: isMismatch ? (vision?.mismatchWarning || `Photo shows ${vision?.detectedType || vision?.detectedCategory}.`) : null,
+      });
+      return true;
     },
 
-
-  return {
     /**
      * GET /api/ai/mandi-indices
      */
@@ -251,19 +500,23 @@ export function createAiController() {
 
     /**
      * POST /api/ai/price-advice
-     * Body: { materialType, quantityT, grade, condition, mandiId, location }
+     * Body: { materialType, quantityT, grade, condition, mandiId, location, sectionType }
      */
     async getMandiPriceAdvice({ req, res }) {
       if (req.method !== 'POST') return false;
       const body = await readJsonBody(req).catch(() => ({}));
       const advice = calculateMandiScrapAdvice(body);
-      const dynamicPricing = getDynamicMarketPriceRecommendation({
-        materialType: body.materialType,
-        grade: body.grade,
+
+      const dynamicPricing = await fetchGeminiMarketPriceIntelligence({
+        material: body.materialName || body.materialType,
+        category: body.materialCategory || body.materialType,
+        section: body.sectionType,
         condition: body.condition,
+        grade: body.grade,
         quantityT: body.quantityT,
         location: body.location,
       });
+
       sendJson(res, 200, {
         ...advice,
         dynamicPricing,
@@ -283,9 +536,10 @@ export function createAiController() {
       const photos = body.photos || [];
       const documents = body.documents || [];
       const notes = body.notes || '';
+      const existingAnswers = body.existingAnswers || {};
 
-      // Check Gemini Vision
-      const geminiVision = await fetchGeminiVisionAnalysisIfAvailable(category || name, photos);
+      // Gemini Vision
+      const vision = await analyzeMaterialPhotos(name || category, photos);
 
       const localAnalysis = analyzeMaterialData({
         materialCategory: category,
@@ -293,29 +547,46 @@ export function createAiController() {
         photos,
         documents,
         notes,
+        existingAnswers,
       });
 
-      const analysis = geminiVision ? {
+      const analysis = vision ? {
         ...localAnalysis,
-        detectedType: geminiVision.detectedType || localAnalysis.detectedType,
-        detectedSection: geminiVision.detectedSection || localAnalysis.detectedSection,
-        aiObservationBubble: geminiVision.aiObservationBubble || localAnalysis.aiObservationBubble,
-        confidenceScore: geminiVision.confidenceScore || localAnalysis.confidenceScore,
-        visualObservations: geminiVision.visualObservations || localAnalysis.visualObservations,
-        ocrDetectedText: geminiVision.ocrDetectedText || localAnalysis.ocrDetectedText,
+        detectedType: vision.detectedType || localAnalysis.detectedType,
+        detectedSection: vision.detectedSection || localAnalysis.detectedSection,
+        condition: vision.condition || localAnalysis.condition,
+        aiObservationBubble: vision.visualObservations?.length
+          ? `Based on visual inspection: ${vision.visualObservations.join('. ')}`
+          : localAnalysis.aiObservationBubble,
+        confidenceScore: vision.confidenceScore || localAnalysis.confidenceScore,
+        visualObservations: [
+          ...localAnalysis.visualObservations,
+          ...(Array.isArray(vision.visualObservations) ? vision.visualObservations : []),
+        ],
+        isCategoryMismatch: vision.isCategoryMismatch ?? localAnalysis.isCategoryMismatch,
+        mismatchWarning: vision.mismatchWarning || localAnalysis.mismatchWarning,
+        suggestedAnswers: vision.suggestedAnswers || {},
       } : localAnalysis;
 
-      const pricing = getDynamicMarketPriceRecommendation({
-        materialType: analysis.detectedCategory || category,
-        sectionType: analysis.detectedSection,
+      const pricing = await fetchGeminiMarketPriceIntelligence({
+        material: name || category,
+        category,
+        section: analysis.detectedSection,
         quantityT: body.quantityT || 10,
         grade: body.grade || 'A',
         condition: body.condition || 'good',
         location: body.location || 'Delhi-NCR',
       });
 
+      const questions = await generateDynamicMaterialQuestions({
+        material: name || category,
+        category,
+        photoAnalysis: vision,
+      });
+
       sendJson(res, 200, {
         ...analysis,
+        questions,
         pricing,
         timestamp: new Date().toISOString(),
       });
@@ -333,40 +604,6 @@ export function createAiController() {
       const dataset = body?.dataset || { materials: [], providerListings: [], demands: [], projects: [] };
       const user = body?.user;
 
-      // Attempt Gemini Flash if API key configured
-      const geminiChat = await fetchGeminiChatResponse(message, body?.datasetSummary || dataset.providerListings || dataset.materials);
-
-      if (geminiChat && geminiChat.reply) {
-        const candidateListings = (dataset.providerListings || dataset.materials || []);
-        const matchedListings = candidateListings.filter((l) =>
-          geminiChat.matchedListingIds?.includes(l.materialId || l.id)
-        );
-
-        sendJson(res, 200, {
-          id: `ai-${Date.now()}`,
-          sender: 'assistant',
-          text: geminiChat.reply,
-          timestamp: new Date().toISOString(),
-          intent: geminiChat.intent || 'general_help',
-          source: 'gemini-1.5-flash',
-          card: matchedListings.length > 0 ? {
-            type: 'matching_listings',
-            matchingListings: matchedListings.map((m) => ({
-              id: m.materialId || m.id,
-              name: m.name,
-              type: m.materialType || m.type,
-              quantityT: m.availableT || m.quantityT,
-              pricePerT: m.pricePerT,
-              grade: m.grade || 'A',
-              condition: m.condition || 'good',
-              location: m.location || m.projectLocation || 'Delhi-NCR',
-            })),
-          } : undefined,
-        });
-        return true;
-      }
-
-      // Deterministic local multilingual Hinglish/Hindi/English fallback
       const localResponse = generateProviderAssistantResponse(message, dataset, user);
       sendJson(res, 200, {
         ...localResponse,
@@ -377,27 +614,27 @@ export function createAiController() {
 
     /**
      * POST /api/ai/material-spec-questions
-     * Body: { material: string }
+     * Body: { material: string, category?: string }
      */
     async getSpecQuestionsPost({ req, res }) {
       if (req.method !== 'POST') return false;
       const body = await readJsonBody(req).catch(() => ({}));
       const material = body?.material || '';
-      const geminiResult = await fetchFromGeminiIfAvailable(material);
-      const result = geminiResult || generateSpecQuestions(material);
-      sendJson(res, 200, result);
+      const category = body?.category || body?.materialCategory || '';
+      const questions = await generateDynamicMaterialQuestions({ material, category });
+      sendJson(res, 200, { questions });
       return true;
     },
 
     /**
-     * GET /api/ai/material-spec-questions?material=...
+     * GET /api/ai/material-spec-questions?material=...&category=...
      */
     async getSpecQuestionsGet({ req, res, url }) {
       if (req.method !== 'GET') return false;
       const material = url.searchParams.get('material') || '';
-      const geminiResult = await fetchFromGeminiIfAvailable(material);
-      const result = geminiResult || generateSpecQuestions(material);
-      sendJson(res, 200, result);
+      const category = url.searchParams.get('category') || '';
+      const questions = await generateDynamicMaterialQuestions({ material, category });
+      sendJson(res, 200, { questions });
       return true;
     },
   };

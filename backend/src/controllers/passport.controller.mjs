@@ -1,49 +1,35 @@
-// passport.controller.mjs – API handlers for passport creation and updates
-// ---------------------------------------------------------------
-// Exports two async functions used by the router:
-//   createPassport – POST /api/passport
-//   patchPassport  – PATCH /api/passport/:id
-// ---------------------------------------------------------------
-import * as passportService from "../services/passportService.mjs";
+import { readJsonBody } from "../middleware/validation.middleware.mjs";
+import { sendJson } from "./response.mjs";
 
-/**
- * Create a new passport (or treat as upsert if an id is supplied in the body).
- * Expected payload shape:
- *   {
- *     material?: string,
- *     photos?: Array<{ref:string}>,
- *     documents?: Array<{ref:string}>,
- *     providerFields?: Record<string, any>
- *   }
- */
-export async function createPassport(req, res) {
-  try {
-    const result = await passportService.createOrUpdatePassport({ payload: req.body });
-    if (result.conflicts && result.conflicts.length) {
-      return res.status(409).json({ conflicts: result.conflicts, passport: result.passport });
+const BODY_LIMIT = 18 * 1024 * 1024;
+
+export function createPassportController(passportService) {
+  async function handle({ req, res, user }, passportId) {
+    if (!["POST", "PATCH"].includes(req.method)) return false;
+    const payload = await readJsonBody(req, BODY_LIMIT);
+    const result = await passportService.createOrUpdatePassport({ passportId, payload, user });
+    if (result.conflicts.length) {
+      sendJson(res, 409, {
+        error: "Some passport fields conflict with existing provider-confirmed values.",
+        conflicts: result.conflicts,
+        passport: result.passport,
+        fields: result.fields,
+        version: result.version,
+      });
+      return true;
     }
-    return res.status(201).json(result.passport);
-  } catch (e) {
-    console.error("createPassport error", e);
-    return res.status(500).json({ error: "Internal server error" });
+    sendJson(res, passportId ? 200 : 201, result);
+    return true;
   }
-}
 
-/**
- * Update an existing passport identified by URL param :id.
- * Payload same as create – fields will be merged with existing data.
- */
-export async function patchPassport(req, res) {
-  const { id } = req.params;
-  try {
-    const result = await passportService.createOrUpdatePassport({ passportId: id, payload: req.body });
-    if (result.conflicts && result.conflicts.length) {
-      return res.status(409).json({ conflicts: result.conflicts, passport: result.passport });
-    }
-    return res.json(result.passport);
-  } catch (e) {
-    console.error("patchPassport error", e);
-    return res.status(500).json({ error: "Internal server error" });
-  }
+  return {
+    async create(context) {
+      if (context.req.method !== "POST") return false;
+      return handle(context);
+    },
+    async patch(context) {
+      if (context.req.method !== "PATCH") return false;
+      return handle(context, context.params.id);
+    },
+  };
 }
-

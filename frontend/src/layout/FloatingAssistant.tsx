@@ -166,7 +166,7 @@ export default function FloatingAssistant() {
           timestamp: new Date().toISOString(),
           intent: "find_materials_flow",
           step: "completed",
-          text: `No active provider passports found in the live database for **${matLabel}** right now.\n\n• Browse verified materials in the [Provider Directory](/app/receiver/providers).\n• Or register a Material Passport via [+ Add Material](/app/materials/new).`,
+          text: `No active provider passports found in the live database for **${matLabel}** right now.\n\n• Browse verified materials in the [Available Materials](/app/receiver/overview).\n• Or register a Material Passport via [+ Add Material](/app/materials/new).`,
           suggestions: ["Structural Steel", "Concrete / Aggregate", "Reclaimed Bricks", "Timber / Wood"],
         };
       }
@@ -417,7 +417,7 @@ export default function FloatingAssistant() {
     setIsOpen(false);
     const targetUrl =
       user?.activeWorkspace === "receiver" || user?.receiverId
-        ? `/app/receiver/providers/${encodeURIComponent(match.listing.materialId)}`
+        ? `/app/receiver/overview?passport=${encodeURIComponent(match.listing.materialId)}`
         : `/app/materials/${encodeURIComponent(match.listing.materialId)}`;
     navigate(targetUrl);
   };
@@ -667,7 +667,7 @@ export default function FloatingAssistant() {
             timestamp: new Date().toISOString(),
             intent: "find_materials_flow",
             step: "completed",
-            text: `No active provider passports found in the live database for **${matLabel}** right now.\n\n• Browse verified materials in the [Provider Directory](/app/receiver/providers).\n• Or create a Material Passport via [+ Add Material](/app/materials/new).`,
+            text: `No active provider passports found in the live database for **${matLabel}** right now.\n\n• Browse verified materials in the [Available Materials](/app/receiver/overview).\n• Or create a Material Passport via [+ Add Material](/app/materials/new).`,
             suggestions: ["Structural Steel", "Concrete / Aggregate", "Reclaimed Bricks", "Timber / Wood"],
           };
         }

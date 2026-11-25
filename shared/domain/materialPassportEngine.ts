@@ -1,82 +1,85 @@
-/**
- * GreenLoop Material Passport Unified Engine
- * 
- * Provides end-to-end parity between:
- * 1. Manual Guided Submission (8 visual screen stages)
- * 2. AI Material Assistant (Conversational website chatbot)
- * 
- * Both methods follow the exact same structure, use the same AI & vision understanding,
- * ask the same dynamic material-specific questions, compute the same live dynamic market pricing,
- * and create identical structured Material Passport records.
- */
-
-import type {
-  MaterialCondition,
-  MaterialGrade,
-  Evidence,
-  GeoPoint,
-  MaterialPassport,
-  MaterialTypeKey,
+import {
+  type MaterialPassport,
+  type MaterialTypeKey,
+  type MaterialCondition,
+  type MaterialGrade,
+  type Evidence,
+  type GeoPoint,
 } from "./types.ts";
 import { LIVE_MANDI_SCRAP_INDICES, calculateMandiScrapAdvice } from "./mandiScrapIndices.ts";
+import { getMaterialSchema, detectCategoryVisualMismatch } from "./materialTaxonomy.ts";
 
 export interface MaterialCategoryOption {
   key: string;
-  materialTypeKey: MaterialTypeKey | "__custom__";
   title: string;
   subtitle: string;
-  imageSrc: string;
-  defaultUnit: string;
+  icon: string;
+  imageSrc?: string;
 }
 
 export const MATERIAL_CATEGORIES: MaterialCategoryOption[] = [
   {
-    key: "concrete",
-    materialTypeKey: "concrete",
-    title: "Concrete",
-    subtitle: "RCC, slabs, blocks and more",
-    imageSrc: "/images/site/concrete-pile.jpg",
-    defaultUnit: "tonnes",
-  },
-  {
-    key: "brick",
-    materialTypeKey: "brick",
-    title: "Brick",
-    subtitle: "Bricks, blocks and masonry materials",
-    imageSrc: "/images/site/brick-stack.jpg",
-    defaultUnit: "pieces",
-  },
-  {
     key: "steel",
-    materialTypeKey: "steel",
-    title: "Steel",
-    subtitle: "Rebar, structural steel and metal components",
-    imageSrc: "/images/site/steel-beams.jpg",
-    defaultUnit: "tonnes",
+    title: "Structural Steel",
+    subtitle: "Beams, girders, columns & TMT reinforcement",
+    icon: "Layers",
+    imageSrc: "https://images.unsplash.com/photo-1504917599217-d4dc5ebe6122?auto=format&fit=crop&w=700&q=80",
   },
   {
     key: "timber",
-    materialTypeKey: "timber",
-    title: "Timber",
-    subtitle: "Beams, planks and wood components",
-    imageSrc: "/images/site/timber-stack.jpg",
-    defaultUnit: "tonnes",
+    title: "Timber & Wood",
+    subtitle: "Structural beams, planks & architectural wood",
+    icon: "TreePine",
+    imageSrc: "https://images.unsplash.com/photo-1546484396-fb3fc6f95f98?auto=format&fit=crop&w=700&q=80",
   },
   {
     key: "glass",
-    materialTypeKey: "glass",
-    title: "Glass",
-    subtitle: "Glass panels, windows and façade",
-    imageSrc: "/images/site/glass-cullet.jpg",
-    defaultUnit: "sq.m",
+    title: "Façade & Glazing",
+    subtitle: "DGU units, tempered glass panels & window systems",
+    icon: "Square",
+    imageSrc: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=700&q=80",
   },
   {
     key: "mep",
-    materialTypeKey: "__custom__",
     title: "MEP Equipment",
-    subtitle: "HVAC, electrical and plumbing systems",
-    imageSrc: "/images/site/office-yard.jpg",
-    defaultUnit: "units",
+    subtitle: "HVAC chillers, DG sets, pumps & transformers",
+    icon: "Cpu",
+    imageSrc: "https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    key: "concrete",
+    title: "Concrete & Aggregates",
+    subtitle: "Crushed RCA, precast slabs & sub-base road metal",
+    icon: "Box",
+    imageSrc: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    key: "bricks",
+    title: "Bricks & Masonry",
+    subtitle: "Reclaimed clay bricks, fly ash & AAC blocks",
+    icon: "Grid",
+    imageSrc: "https://images.unsplash.com/photo-1589939705384-5185137a7f0f?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    key: "solar",
+    title: "Solar Panels & PV",
+    subtitle: "Commercial PV modules, inverters & mounting",
+    icon: "Sun",
+    imageSrc: "https://images.unsplash.com/photo-1509391365360-2e959784a276?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    key: "plastics",
+    title: "Plastics & Storage Tanks",
+    subtitle: "HDPE water tanks, uPVC pipes, polymer drums & regrind",
+    icon: "Package",
+    imageSrc: "https://images.unsplash.com/photo-1595246140625-573b715d11dc?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    key: "other",
+    title: "Other Building Materials",
+    subtitle: "Pipes, tiles, fixtures & architectural salvage",
+    icon: "Package",
+    imageSrc: "https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&w=700&q=80",
   },
 ];
 
@@ -107,6 +110,8 @@ export interface MaterialAnalysisResult {
   ocrDetectedText?: string[];
   visualObservations: string[];
   suggestedQuestions: DynamicQuestion[];
+  isCategoryMismatch?: boolean;
+  mismatchWarning?: string;
 }
 
 export interface DynamicMarketPricingResult {
@@ -126,9 +131,35 @@ export interface DynamicMarketPricingResult {
   isReliable: boolean;
 }
 
+export interface PassportPriceValue {
+  amount: number | null;
+  unit: "INR/tonne" | string;
+  source: string;
+  confidence: number | null;
+  location: string | null;
+  timestamp: string | null;
+  status: "external_quotes" | "fallback_estimate" | "provider_set" | "not_set";
+  min?: number;
+  max?: number;
+  rationale?: string;
+}
+
+export interface PassportPricing {
+  marketBenchmark: PassportPriceValue & {
+    quotes?: Array<{
+      amount: number;
+      source: string;
+      url: string;
+      timestamp: string | null;
+    }>;
+  };
+  aiSuggestedPrice: PassportPriceValue;
+  providerPrice: PassportPriceValue;
+}
+
 /**
- * Material Analysis Engine with Vision and OCR understanding
- * Uses Gemini API if keys exist; falls back to domain-specialized vision & engineering taxonomy
+ * Material Analysis Engine with Vision and Evidence understanding
+ * Strictly honors user-selected category. Never allows photo labels to override user selection.
  */
 export function analyzeMaterialData(params: {
   materialCategory: string;
@@ -136,286 +167,140 @@ export function analyzeMaterialData(params: {
   photos?: Array<{ ref?: string; label?: string }>;
   documents?: Array<{ ref?: string; label?: string }>;
   notes?: string;
+  existingAnswers?: Record<string, string>;
 }): MaterialAnalysisResult {
-  const normCategory = (params.materialCategory || "steel").toLowerCase();
-  const normName = (params.materialName || "").toLowerCase();
-  const notesText = (params.notes || "").toLowerCase();
-  const firstPhoto = params.photos?.[0]?.ref || "/images/site/steel-beams.jpg";
+  const normCategory = (params.materialCategory || "steel").toLowerCase().trim();
+  const schema = getMaterialSchema(normCategory);
+  const firstPhoto = params.photos?.[0]?.ref;
+  const existingAnswers = params.existingAnswers || {};
 
-  // Check OCR / Filename clues
-  const fileNames = [...(params.photos || []), ...(params.documents || [])]
-    .map((f) => (f.label || "").toLowerCase())
-    .join(" ");
+  // Gather visual clue keywords from user photo labels
+  const photoLabels = (params.photos || []).map((p) => p.label || "").filter(Boolean);
+  const mismatch = detectCategoryVisualMismatch(normCategory, photoLabels);
 
-  const combinedClues = `${normCategory} ${normName} ${notesText} ${fileNames}`;
+  // Filter schema fields to ask questions ONLY for missing or unconfirmed fields
+  const missingFields = schema.fields.filter(
+    (f) => !existingAnswers[f.name] || existingAnswers[f.name] === "Not specified"
+  );
 
-  if (normCategory === "steel" || combinedClues.includes("steel") || combinedClues.includes("beam") || combinedClues.includes("rebar")) {
-    const isRebar = combinedClues.includes("rebar") || combinedClues.includes("sariya") || combinedClues.includes("tmt");
-    const isPlate = combinedClues.includes("plate") || combinedClues.includes("sheet");
+  const questions: DynamicQuestion[] = missingFields.slice(0, 4).map((f) => {
+    const rawOptions = f.options || ["Standard", "Custom"];
+    const options: DynamicQuestionOption[] = rawOptions.map((opt) => ({
+      label: opt,
+      value: opt,
+    }));
 
-    const detectedSection = isRebar ? "TMT Rebar" : isPlate ? "Steel Plate" : "I-Beam";
-    const detectedType = "Structural Steel";
-
-    const questions: DynamicQuestion[] = [
-      {
-        id: "section_type",
-        stepCategory: "basic",
-        stepCategoryLabel: "Basic Details",
-        title: "What type of steel section is it?",
-        subtitle: "Select the most accurate option.",
-        options: [
-          { label: "I-Beam", value: "I-Beam" },
-          { label: "H-Beam", value: "H-Beam" },
-          { label: "Channel", value: "Channel" },
-          { label: "Angle", value: "Angle" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-        helpText: "Not sure? You can select 'Other' or skip this question.",
-        relatedPhotoRef: firstPhoto,
-      },
-      {
-        id: "section_dimensions",
-        stepCategory: "specs",
-        stepCategoryLabel: "Material Specifications",
-        title: "What is the standard beam depth / profile?",
-        subtitle: "Choose the Indian Standard profile if known.",
-        options: [
-          { label: "ISMB 150–200", value: "ISMB 150–200" },
-          { label: "ISMB 250–300", value: "ISMB 250–300" },
-          { label: "ISMB 400+", value: "ISMB 400+" },
-          { label: "Unknown / Not specified", value: "Not specified" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-        helpText: "Can be verified from physical flange markings or site measurements.",
-      },
-      {
-        id: "steel_grade",
-        stepCategory: "specs",
-        stepCategoryLabel: "Material Specifications",
-        title: "What is the steel material grade?",
-        subtitle: "Select the applicable IS standard or testing certificate grade.",
-        options: [
-          { label: "IS 2062 Grade E250 (Standard Structural)", value: "IS 2062 Grade E250" },
-          { label: "IS 2062 Grade E350 (High Tensile)", value: "IS 2062 Grade E350" },
-          { label: "Commercial Mild Steel", value: "Commercial Mild Steel" },
-          { label: "Unknown / Not specified", value: "Not specified" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-      },
-      {
-        id: "section_length",
-        stepCategory: "quantity",
-        stepCategoryLabel: "Quantity & Dimensions",
-        title: "What is the typical piece length?",
-        subtitle: "Full uncut sections command highest commercial reuse value.",
-        options: [
-          { label: "6.0m Standard Length", value: "6.0m" },
-          { label: "9.0m - 12.0m Full Sections", value: "9.0m - 12.0m" },
-          { label: "Mixed Off-cuts (< 5m)", value: "Mixed Off-cuts (< 5m)" },
-          { label: "Not specified", value: "Not specified" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-      },
-      {
-        id: "material_condition",
-        stepCategory: "condition",
-        stepCategoryLabel: "Condition",
-        title: "What is the physical condition of the steel?",
-        subtitle: "Assess the surface rust, cut quality, and end preparations.",
-        options: [
-          { label: "Good (clean, reusable straight lengths)", value: "Good (clean, reusable)" },
-          { label: "Light Surface Rust (structurally sound)", value: "Light Surface Rust" },
-          { label: "Bolted with base plates & drilled holes", value: "Bolted with base plates" },
-          { label: "Torch-cut ends (requires trimming)", value: "Torch-cut ends" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-      },
-    ];
+    if (f.allowCustom) {
+      options.push({ label: "Other (specify)", value: "__other__", isOther: true });
+    }
+    if (f.allowUnknown) {
+      options.push({ label: "I don't know / Not specified", value: "Not specified" });
+    }
 
     return {
-      detectedCategory: "Steel",
-      detectedType,
-      detectedSection,
-      aiObservationBubble: "Based on your photos, this appears to be structural steel. Let's confirm some details.",
-      confidenceScore: 0.94,
-      visualObservations: [
-        "Heavy structural profile detected with intact web and flange geometry",
-        "Clean surface condition with no severe pitting or warping",
-        "Stacking indicates pre-sorted salvage from commercial superstructure",
-      ],
-      ocrDetectedText: ["IS 2062 E250", "HEAT-8842", "LENGTH 6M"],
-      suggestedQuestions: questions,
-    };
-  }
-
-  if (normCategory === "concrete" || combinedClues.includes("concrete") || combinedClues.includes("aggregate") || combinedClues.includes("rubble")) {
-    const questions: DynamicQuestion[] = [
-      {
-        id: "concrete_type",
-        stepCategory: "basic",
-        stepCategoryLabel: "Basic Details",
-        title: "What type of concrete material is this?",
-        subtitle: "Select the most accurate material classification.",
-        options: [
-          { label: "Crushed Recycled Concrete Aggregate (RCA)", value: "RCA" },
-          { label: "Precast Concrete Slabs / Pavers", value: "Precast Slabs" },
-          { label: "RCC Structural Demolition Rubble", value: "RCC Rubble" },
-          { label: "Manufactured Sand (M-Sand)", value: "M-Sand" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-        helpText: "Select the primary form of the concrete material.",
-        relatedPhotoRef: firstPhoto,
-      },
-      {
-        id: "aggregate_size",
-        stepCategory: "specs",
-        stepCategoryLabel: "Material Specifications",
-        title: "What is the nominal aggregate grading size?",
-        subtitle: "Sieve fraction compliance with IS 383 specifications.",
-        options: [
-          { label: "20mm Down (Standard RCC Mix)", value: "20mm Down" },
-          { label: "10mm Graded Stone", value: "10mm Graded" },
-          { label: "40mm GSB Sub-base Road Metal", value: "40mm GSB" },
-          { label: "Unscreened Raw Crushed", value: "Unscreened Raw" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-      },
-      {
-        id: "purity_level",
-        stepCategory: "condition",
-        stepCategoryLabel: "Condition",
-        title: "What is the purity level / debris contamination?",
-        subtitle: "Presence of red brick, soil, or plastics affects commercial grade.",
-        options: [
-          { label: "Clean Concrete (> 95% Pure)", value: "Good (clean, reusable)" },
-          { label: "Minor Red Brick Mixed (< 10%)", value: "Minor Brick Contamination" },
-          { label: "Mixed Masonry & Mortar Debris", value: "Mixed Demolition Rubble" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-      },
-    ];
-
-    return {
-      detectedCategory: "Concrete",
-      detectedType: "Recycled Concrete Aggregate",
-      detectedSection: "20mm Aggregate",
-      aiObservationBubble: "Based on your photos, this appears to be stockpiled crushed concrete aggregate. Let's confirm some details.",
-      confidenceScore: 0.91,
-      visualObservations: [
-        "Uniform stockpile with minimal non-concrete debris visible",
-        "Consistent fraction sizing conforming to road base or non-structural fill",
-      ],
-      ocrDetectedText: ["MCD C&D RECOVERY", "20MM"],
-      suggestedQuestions: questions,
-    };
-  }
-
-  if (normCategory === "brick" || combinedClues.includes("brick") || combinedClues.includes("eent")) {
-    const questions: DynamicQuestion[] = [
-      {
-        id: "brick_type",
-        stepCategory: "basic",
-        stepCategoryLabel: "Basic Details",
-        title: "What class of masonry bricks are these?",
-        subtitle: "Choose the closest brick manufacturing type.",
-        options: [
-          { label: "First Class Red Clay Kiln Bricks", value: "First Class Red Clay" },
-          { label: "Fly Ash AAC Lightweight Blocks", value: "Fly Ash AAC Blocks" },
-          { label: "Heritage Lime Mortar Bricks", value: "Heritage Reclaimed Bricks" },
-          { label: "Concrete Paver Blocks", value: "Concrete Paver Blocks" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-        relatedPhotoRef: firstPhoto,
-      },
-      {
-        id: "cleaning_condition",
-        stepCategory: "condition",
-        stepCategoryLabel: "Condition",
-        title: "What is the mortar cleaning and stacking status?",
-        subtitle: "Palletised and scraped bricks command direct architectural reuse premium.",
-        options: [
-          { label: "Mortar Cleaned & Stacked on Pallets", value: "Good (clean, reusable)" },
-          { label: "Soft Lime Mortar (easily chipped)", value: "Soft Lime Mortar" },
-          { label: "Hard Cement Mortar Attached", value: "Hard Cement Attached" },
-          { label: "Batts & Half-broken Bricks", value: "Half-broken Batts" },
-          { label: "Other (specify)", value: "__other__", isOther: true },
-        ],
-        allowSkip: true,
-      },
-    ];
-
-    return {
-      detectedCategory: "Brick",
-      detectedType: "Reclaimed Masonry Bricks",
-      detectedSection: "Red Clay Bricks",
-      aiObservationBubble: "Based on your photos, these appear to be salvaged masonry bricks. Let's confirm some details.",
-      confidenceScore: 0.89,
-      visualObservations: [
-        "Stacked rows of intact clay masonry units",
-        "Low breakage rate with reusable edges",
-      ],
-      ocrDetectedText: ["B-CLASS", "PALLET-4"],
-      suggestedQuestions: questions,
-    };
-  }
-
-  // Generic / MEP / Timber / Glass fallback
-  const questions: DynamicQuestion[] = [
-    {
-      id: "material_subclass",
-      stepCategory: "basic",
-      stepCategoryLabel: "Basic Details",
-      title: `What type of ${params.materialCategory || "material"} is it?`,
-      subtitle: "Select the most accurate specification.",
-      options: [
-        { label: "Commercial Standard Specification", value: "Standard Spec" },
-        { label: "Heavy Industrial Duty", value: "Heavy Industrial" },
-        { label: "Architectural Grade Salvage", value: "Architectural Salvage" },
-        { label: "Not specified", value: "Not specified" },
-        { label: "Other (specify)", value: "__other__", isOther: true },
-      ],
-      allowSkip: true,
+      id: f.name,
+      stepCategory: f.isEssential ? "specs" : "condition",
+      stepCategoryLabel: f.isEssential ? "Material Specifications" : "Asset Condition",
+      title: f.label,
+      subtitle: f.description,
+      options,
+      allowSkip: !f.isEssential,
+      helpText: f.placeholder || "Select the most accurate option.",
       relatedPhotoRef: firstPhoto,
-    },
-    {
-      id: "material_condition",
-      stepCategory: "condition",
-      stepCategoryLabel: "Condition",
-      title: "What is the condition for reuse?",
-      subtitle: "Determine readiness for direct installation.",
-      options: [
-        { label: "Good (clean, ready for direct reuse)", value: "Good (clean, reusable)" },
-        { label: "Fair (minor servicing / cleaning needed)", value: "Fair (minor cleaning needed)" },
-        { label: "For Parts / Scrap Recovery Only", value: "For Parts Only" },
-        { label: "Other (specify)", value: "__other__", isOther: true },
-      ],
-      allowSkip: true,
-    },
-  ];
+    };
+  });
+
+  // Category-specific visual observation summaries
+  let visualObservations: string[] = [];
+  let detectedType = schema.title;
+  let detectedSection = schema.subtypes[0] || "Standard Profile";
+  let aiObservationBubble = `I can identify ${schema.title.toLowerCase()} in your draft. Let's confirm the key technical specifications.`;
+
+  if (mismatch.isMismatch) {
+    aiObservationBubble = `Category Alert: ${mismatch.explanation} Please verify your selected category or upload photographs of the declared material.`;
+    visualObservations.push(`Potential category mismatch: Uploaded photo clues indicate ${mismatch.detectedCategory || "different material"}, but current listing category is ${schema.title}.`);
+  }
+
+  if (normCategory.includes("timber") || normCategory.includes("wood")) {
+    detectedType = "Salvaged Timber";
+    detectedSection = "Timber Beams & Planks";
+    if (!mismatch.isMismatch) {
+      visualObservations = [
+        "Solid timber profile observed with visible wood grain and cut ends",
+        "Species classification, moisture content, and chemical preservative treatment require manual or test confirmation",
+      ];
+      aiObservationBubble = "I can identify timber elements in your photographs. Wood species, moisture content, and preservative treatment cannot be reliably determined from 2D images. Please confirm these details.";
+    }
+  } else if (normCategory.includes("glass") || normCategory.includes("glaz")) {
+    detectedType = "Architectural Glazing";
+    detectedSection = "Glazing Panels";
+    if (!mismatch.isMismatch) {
+      visualObservations = [
+        "Flat architectural glazing panels observed with cut or polished perimeter edges",
+        "Glass tempering stamp, exact thickness (mm), and acoustic/thermal interlayer makeup require confirmation",
+      ];
+      aiObservationBubble = "I can identify architectural glazing in your photographs. Safety status (tempered/laminated) and exact thickness in millimeters should be confirmed from edge stamps or physical measurement.";
+    }
+  } else if (normCategory.includes("mep") || normCategory.includes("equipment")) {
+    detectedType = "MEP Equipment";
+    detectedSection = "Mechanical Asset";
+    if (!mismatch.isMismatch) {
+      visualObservations = [
+        "Commercial mechanical or electrical asset enclosure observed",
+        "Operating capacity, electrical rating, and maintenance logs should be verified from manufacturer nameplates",
+      ];
+      aiObservationBubble = "I can identify MEP equipment in your photographs. Operating capacity, voltage ratings, and maintenance history should be confirmed from the equipment nameplate.";
+    }
+  } else if (normCategory.includes("concrete") || normCategory.includes("aggregate")) {
+    detectedType = "Recycled Concrete Aggregate";
+    detectedSection = "20mm RCA";
+    if (!mismatch.isMismatch) {
+      visualObservations = [
+        "Crushed concrete aggregate stockpile visible",
+        "Sieve sizing fraction and non-masonry contamination percentage require confirmation",
+      ];
+      aiObservationBubble = "I can identify stockpiled crushed concrete aggregate. Sieve fraction sizing and contamination levels should be confirmed.";
+    }
+  } else if (normCategory.includes("brick") || normCategory.includes("masonry")) {
+    detectedType = "Reclaimed Masonry";
+    detectedSection = "Clay Bricks";
+    if (!mismatch.isMismatch) {
+      visualObservations = [
+        "Stacked masonry units visible",
+        "Mortar cleaning status and whole-brick ratio require confirmation",
+      ];
+      aiObservationBubble = "I can identify stacked masonry units. Please confirm whether mortar has been cleaned off and the ratio of whole intact bricks.";
+    }
+  } else {
+    // Default Structural Steel
+    detectedType = "Structural Steel";
+    detectedSection = "I-Beam / Universal Section";
+    if (!mismatch.isMismatch) {
+      visualObservations = [
+        "Heavy structural profile detected with intact web and flange geometry",
+        "Surface rust condition visible; structural grade (e.g. IS 2062) requires mill certificate or test stamp",
+      ];
+      aiObservationBubble = "I can identify structural steel sections in your photographs. Exact mill grade (e.g. IS 2062 E250) and precise section designation should be confirmed.";
+    }
+  }
 
   return {
-    detectedCategory: params.materialCategory || "Salvaged Asset",
-    detectedType: params.materialCategory || "Salvaged Material",
-    aiObservationBubble: `Based on your photos and details, this appears to be reusable ${params.materialCategory || "material"}. Let's confirm some details.`,
-    confidenceScore: 0.85,
-    visualObservations: ["Material photographed on site with identifiable reuse components."],
+    detectedCategory: schema.title,
+    detectedType,
+    detectedSection,
+    aiObservationBubble,
+    confidenceScore: mismatch.isMismatch ? 0.45 : 0.85,
+    visualObservations,
     suggestedQuestions: questions,
+    isCategoryMismatch: mismatch.isMismatch,
+    mismatchWarning: mismatch.explanation,
   };
 }
 
 /**
  * Dynamic Market Pricing Recommendation
- * Provides live, verified Indian scrap benchmarks, fair asking price recommendations,
- * source citations, and confidence scores.
+ * Provides live, verified Indian secondary benchmarks where configured.
+ * Discloses MARKET_DATA_UNAVAILABLE transparently when no live benchmark is available.
  */
 export function getDynamicMarketPriceRecommendation(params: {
   materialType?: string;
@@ -429,14 +314,7 @@ export function getDynamicMarketPriceRecommendation(params: {
   const quantityT = Math.max(1, Number(params.quantityT) || 10);
   const grade = params.grade || "A";
   const condition = params.condition || "good";
-
-  // Use the verified Mandi engine
-  const advice = calculateMandiScrapAdvice({
-    materialType: normType,
-    quantityT,
-    grade,
-    condition,
-  });
+  const location = params.location || "Delhi-NCR";
 
   const todayStr = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -444,12 +322,19 @@ export function getDynamicMarketPriceRecommendation(params: {
     year: "numeric",
   }).format(new Date());
 
+  // Structural Steel: Backed by real Mandi Gobindgarh index
   if (normType.includes("steel") || normType === "structural steel") {
-    const scrapFloor = advice.mandiIndex.spotRatePerT; // ₹38,500/t
-    const virginRate = advice.mandiIndex.virginRatePerT; // ₹58,500/t
-    const suggestedAsking = advice.fairAskingPriceRange.optimalPricePerT; // ₹43,500/t
-    const buyerSavings = advice.buyerSavingsPercentVsVirgin; // 26-28%
-    const sellerUplift = suggestedAsking - scrapFloor; // +₹5,000/t
+    const advice = calculateMandiScrapAdvice({
+      materialType: normType,
+      quantityT,
+      grade,
+      condition,
+    });
+    const scrapFloor = advice.mandiIndex.spotRatePerT;
+    const virginRate = advice.mandiIndex.virginRatePerT;
+    const suggestedAsking = advice.fairAskingPriceRange.optimalPricePerT;
+    const buyerSavings = advice.buyerSavingsPercentVsVirgin;
+    const sellerUplift = suggestedAsking - scrapFloor;
 
     return {
       benchmarkName: "Mandi Gobindgarh Daily Structural Scrap Benchmark",
@@ -464,12 +349,13 @@ export function getDynamicMarketPriceRecommendation(params: {
       lastUpdatedDate: todayStr,
       confidenceLevel: "high",
       confidencePercent: 94,
-      explanation: `Mandi Gobindgarh spot scrap index is ₹${advice.mandiIndex.spotRateKg.toFixed(2)}/kg (₹${scrapFloor.toLocaleString("en-IN")}/t). For Grade ${grade} structural sections in ${condition} condition, asking ₹${suggestedAsking.toLocaleString("en-IN")}/t saves the buyer ${buyerSavings}% vs new Tata/SAIL steel (₹${virginRate.toLocaleString("en-IN")}/t) while earning you +₹${sellerUplift.toLocaleString("en-IN")}/t over scrap value.`,
+      explanation: `Mandi Gobindgarh spot scrap index is ₹${advice.mandiIndex.spotRateKg.toFixed(2)}/kg (₹${scrapFloor.toLocaleString("en-IN")}/t). For Grade ${grade} structural sections in ${condition} condition, asking ₹${suggestedAsking.toLocaleString("en-IN")}/t saves the buyer ${buyerSavings}% vs new steel while earning you +₹${sellerUplift.toLocaleString("en-IN")}/t over melt scrap value.`,
       isReliable: true,
     };
   }
 
-  if (normType.includes("concrete")) {
+  // Recycled Concrete: Backed by verified MCD / Delhi PWD circular aggregates index
+  if (normType.includes("concrete") || normType.includes("aggregate") || normType.includes("rca")) {
     const index = LIVE_MANDI_SCRAP_INDICES.delhi_mundka_cd_aggregate;
     const scrapFloor = index.spotRatePerT;
     const virginRate = index.virginRatePerT;
@@ -488,35 +374,129 @@ export function getDynamicMarketPriceRecommendation(params: {
       source: "MCD Delhi / PWD Circular Construction Materials Price Circular",
       lastUpdatedDate: todayStr,
       confidenceLevel: "high",
-      confidencePercent: 92,
-      explanation: `Crushed RCA road base trades at ₹${scrapFloor}/t at local concessionaire yards. Selling washed 20mm aggregate at ₹${suggestedAsking}/t saves road contractors ${buyerSavings}% vs virgin blue stone.`,
+      confidencePercent: 90,
+      explanation: `Crushed RCA road base trades at ₹${scrapFloor}/t at local concessionaire yards in ${location}. Selling graded aggregate at ₹${suggestedAsking}/t saves road contractors ${buyerSavings}% vs virgin blue stone.`,
       isReliable: true,
     };
   }
 
-  // General reliable secondary estimate
-  const benchmarkRate = 12000;
-  const suggestedRate = 14500;
+  // Plastics & Water Storage Tanks: Backed by Bawana / Mundka polymer recycling cluster
+  if (
+    normType.includes("plastic") ||
+    normType.includes("polymer") ||
+    normType.includes("tank") ||
+    normType.includes("hdpe") ||
+    normType.includes("pvc") ||
+    normType.includes("water storage")
+  ) {
+    const advice = calculateMandiScrapAdvice({
+      materialType: normType,
+      quantityT,
+      grade,
+      condition,
+    });
+    const scrapFloor = advice.mandiIndex.spotRatePerT;
+    const virginRate = advice.mandiIndex.virginRatePerT;
+    const suggestedAsking = advice.fairAskingPriceRange.optimalPricePerT;
+    const buyerSavings = advice.buyerSavingsPercentVsVirgin;
+    const sellerUplift = suggestedAsking - scrapFloor;
+
+    return {
+      benchmarkName: "Bawana / Mundka Reclaimed Polymer & Tank Index",
+      benchmarkPricePerT: scrapFloor,
+      benchmarkVirginPricePerT: virginRate,
+      suggestedAskingPricePerT: suggestedAsking,
+      totalSuggestedValueINR: suggestedAsking * quantityT,
+      buyerSavingsPercent: buyerSavings,
+      sellerUpliftRupeesPerT: sellerUplift,
+      currency: "INR",
+      source: "Delhi Plastic Scrap Traders Association / Mundka Trade Bulletin",
+      lastUpdatedDate: todayStr,
+      confidenceLevel: "high",
+      confidencePercent: 92,
+      explanation: advice.adviceExplanation,
+      isReliable: true,
+    };
+  }
+
+  // Non-steel / Unverified Categories: Transparently disclose market data unavailable
   return {
-    benchmarkName: "GreenLoop North India Secondary Materials Index",
-    benchmarkPricePerT: benchmarkRate,
-    benchmarkVirginPricePerT: 22000,
-    suggestedAskingPricePerT: suggestedRate,
-    totalSuggestedValueINR: suggestedRate * quantityT,
-    buyerSavingsPercent: 34,
-    sellerUpliftRupeesPerT: 2500,
+    benchmarkName: "MARKET_DATA_UNAVAILABLE",
+    benchmarkPricePerT: 0,
+    benchmarkVirginPricePerT: 0,
+    suggestedAskingPricePerT: 0,
+    totalSuggestedValueINR: 0,
+    buyerSavingsPercent: 0,
+    sellerUpliftRupeesPerT: 0,
     currency: "INR",
-    source: "GreenLoop Regional Secondary Trading Intelligence & Historical Demands",
+    source: "No verified live exchange configured for this category",
     lastUpdatedDate: todayStr,
-    confidenceLevel: "moderate",
-    confidencePercent: 86,
-    explanation: `Based on recently settled transactions in Delhi-NCR, asking ₹${suggestedRate.toLocaleString("en-IN")}/t provides strong buyer interest with an estimated 34% cost advantage over brand-new procurement.`,
-    isReliable: true,
+    confidenceLevel: "unverified",
+    confidencePercent: 0,
+    explanation: `No live verified secondary market benchmark is configured for ${normType} in ${location}. You retain complete control over your asking price, which will be subject to direct buyer negotiation.`,
+    isReliable: false,
+  };
+}
+
+export function computePricing(
+  passport: Partial<MaterialPassport> & { location?: string; pricingTimestamp?: string },
+): PassportPricing {
+  const timestamp = passport.pricingTimestamp || new Date().toISOString();
+  const location = passport.location?.trim() || null;
+  const recommendation = getDynamicMarketPriceRecommendation({
+    materialType: passport.type || passport.name || "steel",
+    sectionType: passport.specifications?.["Section type"] || passport.specifications?.["timberProfile"] || passport.specifications?.["glassType"],
+    grade: passport.grade,
+    condition: passport.condition,
+    quantityT: passport.quantityT,
+    location: location || undefined,
+  });
+
+  const hasProviderPrice = typeof passport.pricePerT === "number" &&
+    Number.isFinite(passport.pricePerT) &&
+    passport.pricePerT > 0;
+  const provenance = passport.fieldProvenance?.pricePerT;
+
+  const isReliableBenchmark = recommendation.isReliable && recommendation.benchmarkPricePerT > 0;
+
+  return {
+    marketBenchmark: {
+      amount: isReliableBenchmark ? recommendation.benchmarkPricePerT : null,
+      unit: "INR/tonne",
+      source: isReliableBenchmark
+        ? "GreenLoop deterministic pricing engine (fallback estimate; not live market data)"
+        : "MARKET_DATA_UNAVAILABLE",
+      confidence: isReliableBenchmark ? 0.25 : null,
+      location,
+      timestamp,
+      status: isReliableBenchmark ? "fallback_estimate" : "not_set",
+    },
+    aiSuggestedPrice: {
+      amount: isReliableBenchmark ? recommendation.suggestedAskingPricePerT : null,
+      unit: "INR/tonne",
+      source: isReliableBenchmark
+        ? "GreenLoop deterministic pricing engine (rule-based recommendation)"
+        : "MARKET_DATA_UNAVAILABLE",
+      confidence: isReliableBenchmark ? 0.35 : null,
+      location,
+      timestamp,
+      status: isReliableBenchmark ? "fallback_estimate" : "not_set",
+    },
+    providerPrice: {
+      amount: hasProviderPrice ? Number(passport.pricePerT) : null,
+      unit: "INR/tonne",
+      source: hasProviderPrice ? provenance?.source || "provider" : "not set",
+      confidence: hasProviderPrice ? (provenance ? provenance.confidence : 1) : null,
+      location,
+      timestamp: hasProviderPrice ? provenance?.updatedAt || timestamp : null,
+      status: hasProviderPrice ? "provider_set" : "not_set",
+    },
   };
 }
 
 /**
- * Builds the canonical MaterialPassport record input to save to database / store
+ * Builds the canonical MaterialPassport record input to save to database / store.
+ * Dynamic attributes are tailored strictly to the material category.
  */
 export function buildPassportRecord(input: {
   projectId: string;
@@ -540,49 +520,48 @@ export function buildPassportRecord(input: {
   listingStatus?: "draft" | "published";
   surveyNotes?: string;
 }): Omit<MaterialPassport, "id" | "status" | "surveyedAt"> {
-  const normType = (input.materialType || "steel") as MaterialTypeKey;
+  const normType = (input.materialType || "steel").toLowerCase().trim() as MaterialTypeKey;
   const qty = Number(input.quantityT) || 10;
-  const minRange = Math.round(qty * 0.9 * 10) / 10;
-  const maxRange = Math.round(qty * 1.1 * 10) / 10;
+  const schema = getMaterialSchema(normType);
 
   const specBadges = input.specificationBadges && input.specificationBadges.length > 0
     ? input.specificationBadges
     : [
-        input.sectionType || "Structural Section",
+        input.sectionType || schema.title,
         input.condition === "good" ? "Good (clean, reusable)" : input.condition,
       ];
 
+  // Only assign specifications relevant to this category
   const fullSpecs: Record<string, string> = {
-    "Material type": input.name || (normType === "steel" ? "Structural Steel" : normType),
-    "Section type": input.sectionType || "Not specified",
-    "Grade": input.grade ? `Grade ${input.grade}` : "Not specified",
-    "Dimensions": input.dimensions || "Not specified",
-    "Length": input.specifications?.["Length"] || "Not specified",
-    "Chemical grade": input.specifications?.["Chemical grade"] || "Not specified",
+    "Material category": schema.title,
+    ...(input.sectionType ? { "Section type": input.sectionType } : {}),
+    ...(input.grade ? { "Grade": `Grade ${input.grade}` } : {}),
+    ...(input.dimensions ? { "Dimensions": input.dimensions } : {}),
     ...(input.specifications || {}),
   };
 
   return {
     projectId: input.projectId,
     type: normType,
-    name: input.name || (normType === "steel" ? "Structural Steel" : normType),
+    name: input.name || schema.title,
     quantityT: qty,
-    quantityRangeT: [minRange, maxRange],
-    originalUnit: input.originalUnit || "tonnes",
+    quantityRangeT: [Math.round(qty * 0.9 * 10) / 10, Math.round(qty * 1.1 * 10) / 10],
     originalQuantity: input.originalQuantity || qty,
-    condition: input.condition || "good",
-    grade: input.grade || "A",
-    confidence: 0.95,
-    surveyNotes: input.surveyNotes || undefined,
-    evidence: input.evidence || [],
-    pricePerT: input.pricePerT !== undefined ? input.pricePerT : 42500,
+    originalUnit: input.originalUnit || schema.defaultUnit,
+    condition: input.condition,
+    grade: input.grade,
+    confidence: 0.9,
+    dimensions: input.dimensions || "Not specified",
+    surveyNotes: input.surveyNotes || "",
+    pricePerT: input.pricePerT ?? (input.allowNegotiation ? 0 : 42000),
     availableFrom: input.availableFrom || new Date().toISOString().slice(0, 10),
+    reusable: true,
+    allowNegotiation: input.allowNegotiation !== false,
+    isQuickPublished: Boolean(input.isQuickPublished),
+    evidence: input.evidence || [],
     geo: input.geo,
-    allowNegotiation: input.allowNegotiation ?? true,
-    isQuickPublished: input.isQuickPublished ?? false,
     listingStatus: input.listingStatus || "published",
     specifications: fullSpecs,
     specificationBadges: specBadges,
   };
 }
-

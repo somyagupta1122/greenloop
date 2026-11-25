@@ -54,10 +54,6 @@ export const EWayBillCard: React.FC<EWayBillCardProps> = ({
     }
   };
 
-  const whatsappText = encodeURIComponent(
-    `Official GST E-Way Bill & Delivery Challan for Vehicle ${ewbRecord.partB.vehicleNumber}:\nE-Way Bill No: ${ewbRecord.ewbFormattedNumber}\nHSN: ${ewbRecord.partA.hsnCode} (${ewbRecord.partA.taxBreakdown.gstRatePct}% GST)\nConsignment Value: ₹${ewbRecord.partA.taxBreakdown.totalInvoiceAmount.toLocaleString("en-IN")}\nDriver Mobile View: ${window.location.origin}/t/${bookingId}`
-  );
-
   return (
     <div className="rounded-2xl border border-emerald-600/20 bg-gradient-to-br from-emerald-50/60 via-white to-steel-50/30 p-5 shadow-xs dark:border-emerald-500/20 dark:from-emerald-950/20 dark:via-[#16271e] dark:to-steel-900/60">
       {/* Header */}
@@ -132,15 +128,6 @@ export const EWayBillCard: React.FC<EWayBillCardProps> = ({
         </span>
 
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`https://wa.me/?text=${whatsappText}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-700 transition dark:border-steel-700 dark:bg-steel-800 dark:text-gray-200"
-          >
-            <span>📲 Send to Driver</span>
-          </a>
-
           <button
             type="button"
             id="download-ewb-card-btn"

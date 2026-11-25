@@ -1,10 +1,12 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";
 import { Navigate, Route, BrowserRouter as Router, Routes, useParams } from "react-router";
 import { ScrollToTop } from "./components/common/ScrollToTop";
+import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { GreenLoopStoreProvider } from "./store/GreenLoopStore";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import PublicLanding from "./pages/site/PublicLanding";
+import AppLayout from "./layout/AppLayout";
 
 function OfferNegotiationRedirect() {
   const { offerId } = useParams();
@@ -16,68 +18,98 @@ function OrderWorkspaceRedirect() {
   return <Navigate to={`/app/orders/${orderId || ""}`} replace />;
 }
 
-const AppLayout = lazy(() => import("./layout/AppLayout"));
-const SignIn = lazy(() => import("./pages/AuthPages/SignIn"));
-const SignUp = lazy(() => import("./pages/AuthPages/SignUp"));
-const ForgotPassword = lazy(() => import("./pages/AuthPages/ForgotPassword"));
-const Onboarding = lazy(() => import("./pages/AuthPages/Onboarding"));
-const Allocations = lazy(() => import("./pages/app/Allocations"));
-const Dashboard = lazy(() => import("./pages/app/Dashboard/Dashboard"));
-const Materials = lazy(() => import("./pages/app/Materials"));
-const NewSurvey = lazy(() => import("./pages/app/NewSurvey"));
-const Projects = lazy(() => import("./pages/app/Projects"));
-const ProjectDetails = lazy(() => import("./pages/app/ProjectDetails"));
-const Verification = lazy(() => import("./pages/app/Verification"));
-const Explore = lazy(() => import("./pages/app/Explore"));
-const MarketDemand = lazy(() => import("./pages/app/MarketDemand"));
-const Auctions = lazy(() => import("./pages/app/Auctions"));
-const NegotiationPage = lazy(() => import("./pages/app/NegotiationPage"));
-const NegotiationInbox = lazy(() => import("./pages/app/NegotiationInbox"));
-const Profile = lazy(() => import("./pages/app/Profile"));
-const Support = lazy(() => import("./pages/app/Support"));
-const Settings = lazy(() => import("./pages/app/Settings"));
-const MaterialPassport = lazy(() => import("./pages/app/MaterialPassport"));
-const AuditTrail = lazy(() => import("./pages/app/AuditTrail"));
-const BookingsDeliveries = lazy(
+function lazyWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+  retries = 2
+): LazyExoticComponent<T> {
+  return lazy(async () => {
+    let attempt = 0;
+    while (attempt <= retries) {
+      try {
+        return await factory();
+      } catch (err) {
+        attempt++;
+        if (attempt > retries) {
+          const isChunkError =
+            err instanceof Error &&
+            (/Failed to fetch dynamically imported module/i.test(err.message) ||
+              /Loading chunk .* failed/i.test(err.message));
+          if (isChunkError) {
+            const lastReload = Number(sessionStorage.getItem("chunk_reload_lock") || "0");
+            if (Date.now() - lastReload > 8000) {
+              sessionStorage.setItem("chunk_reload_lock", String(Date.now()));
+              window.location.reload();
+              return new Promise<{ default: T }>(() => {});
+            }
+          }
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+      }
+    }
+    return factory();
+  });
+}
+
+const SignIn = lazyWithRetry(() => import("./pages/AuthPages/SignIn"));
+const SignUp = lazyWithRetry(() => import("./pages/AuthPages/SignUp"));
+const ForgotPassword = lazyWithRetry(() => import("./pages/AuthPages/ForgotPassword"));
+const Onboarding = lazyWithRetry(() => import("./pages/AuthPages/Onboarding"));
+const Allocations = lazyWithRetry(() => import("./pages/app/Allocations"));
+const Dashboard = lazyWithRetry(() => import("./pages/app/Dashboard/Dashboard"));
+const Materials = lazyWithRetry(() => import("./pages/app/Materials"));
+const NewSurvey = lazyWithRetry(() => import("./pages/app/NewSurvey"));
+const Projects = lazyWithRetry(() => import("./pages/app/Projects"));
+const ProjectDetails = lazyWithRetry(() => import("./pages/app/ProjectDetails"));
+const Verification = lazyWithRetry(() => import("./pages/app/Verification"));
+const Explore = lazyWithRetry(() => import("./pages/app/Explore"));
+const Auctions = lazyWithRetry(() => import("./pages/app/Auctions"));
+const NegotiationPage = lazyWithRetry(() => import("./pages/app/NegotiationPage"));
+const NegotiationInbox = lazyWithRetry(() => import("./pages/app/NegotiationInbox"));
+const PassportOfferStartPage = lazyWithRetry(() => import("./pages/app/PassportOfferStartPage"));
+const Profile = lazyWithRetry(() => import("./pages/app/Profile"));
+const Support = lazyWithRetry(() => import("./pages/app/Support"));
+const Settings = lazyWithRetry(() => import("./pages/app/Settings"));
+const MaterialPassport = lazyWithRetry(() => import("./pages/app/MaterialPassport"));
+const AuditTrail = lazyWithRetry(() => import("./pages/app/AuditTrail"));
+const BookingsDeliveries = lazyWithRetry(
   () => import("./pages/app/BookingsDeliveries"),
 );
-const ProcurementAssistantPage = lazy(
+const ProcurementAssistantPage = lazyWithRetry(
   () => import("./pages/app/ProcurementAssistantPage"),
 );
-const NotFound = lazy(() => import("./pages/OtherPage/NotFound"));
-const ReceiverOverview = lazy(() => import("./pages/app/receiver/Overview"));
-const ReceiverDemand = lazy(() => import("./pages/app/receiver/Demand"));
-const ReceiverIncomingRequests = lazy(
-  () => import("./pages/app/receiver/IncomingRequests"),
-);
-const ReceiverVerificationPage = lazy(
+const NotFound = lazyWithRetry(() => import("./pages/app/../OtherPage/NotFound"));
+const ReceiverOverview = lazyWithRetry(() => import("./pages/app/receiver/Overview"));
+const ReceiverVerificationPage = lazyWithRetry(
   () => import("./pages/app/receiver/ReceiverVerification"),
 );
-const ReceiverProviders = lazy(() => import("./pages/app/receiver/Providers"));
-const ProviderMaterialDetails = lazy(
+const ReceiverCart = lazyWithRetry(() => import("./pages/app/receiver/ReceiverCart"));
+const ReceiverCheckout = lazyWithRetry(() => import("./pages/app/receiver/ReceiverCheckout"));
+const ReceiverCheckoutConfirmation = lazyWithRetry(() => import("./pages/app/receiver/ReceiverCheckoutConfirmation"));
+const ProviderMaterialDetails = lazyWithRetry(
   () => import("./pages/app/receiver/ProviderMaterialDetails"),
 );
-const ReceiverInventory = lazy(
+const ReceiverInventory = lazyWithRetry(
   () => import("./pages/app/receiver/Inventory"),
 );
-const WorkspaceSelector = lazy(
+const WorkspaceSelector = lazyWithRetry(
   () => import("./pages/app/WorkspaceSelector"),
 );
-const PhonePaymentApproval = lazy(
+const PhonePaymentApproval = lazyWithRetry(
   () => import("./pages/app/PhonePaymentApproval"),
 );
-const DriverTransporterView = lazy(
+const DriverTransporterView = lazyWithRetry(
   () => import("./pages/app/DriverTransporterView"),
 );
-const AdminProtectedRoute = lazy(() => import("./components/admin/AdminProtectedRoute"));
-const AdminRoleRoute = lazy(() => import("./components/admin/AdminRoleRoute"));
-const AdminLayout = lazy(() => import("./components/admin/AdminLayout"));
-const AdminOverview = lazy(() => import("./pages/admin/AdminOverview"));
-const AdminUsers = lazy(() => import("./pages/admin/AdminUsers"));
-const AdminSupport = lazy(() => import("./pages/admin/AdminSupport"));
-const AdminOrders = lazy(() => import("./pages/admin/AdminOrders"));
-const AdminHealth = lazy(() => import("./pages/admin/AdminHealth"));
-const AdminMonetization = lazy(() => import("./pages/admin/AdminMonetization"));
+const AdminProtectedRoute = lazyWithRetry(() => import("./components/admin/AdminProtectedRoute"));
+const AdminRoleRoute = lazyWithRetry(() => import("./components/admin/AdminRoleRoute"));
+const AdminLayout = lazyWithRetry(() => import("./components/admin/AdminLayout"));
+const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
+const AdminUsers = lazyWithRetry(() => import("./pages/admin/AdminUsers"));
+const AdminSupport = lazyWithRetry(() => import("./pages/admin/AdminSupport"));
+const AdminOrders = lazyWithRetry(() => import("./pages/admin/AdminOrders"));
+const AdminHealth = lazyWithRetry(() => import("./pages/admin/AdminHealth"));
+const AdminMonetization = lazyWithRetry(() => import("./pages/admin/AdminMonetization"));
 
 function PageLoadingFallback() {
   return (
@@ -105,8 +137,9 @@ export default function App() {
       <GreenLoopStoreProvider>
         <Router>
           <ScrollToTop />
-          <Suspense fallback={<PageLoadingFallback />}>
-            <Routes>
+          <ErrorBoundary>
+            <Suspense fallback={<PageLoadingFallback />}>
+              <Routes>
               <Route element={<AdminProtectedRoute />}>
                 <Route element={<AdminLayout />}>
                   <Route path="/admin" element={<Navigate to="/admin/overview" replace />} />
@@ -149,32 +182,35 @@ export default function App() {
                   <Route path="/app/deliveries" element={<Navigate to="/app/bookings-deliveries" replace />} />
                   <Route path="/app/verification" element={<Verification />} />
                   <Route path="/app/reports" element={<Navigate to="/app/dashboard" replace />} />
-                  <Route path="/app/market-demand" element={<MarketDemand />} />
+                  <Route path="/app/market-demand" element={<Navigate to="/app/explore" replace />} />
                   <Route path="/app/auctions" element={<Auctions />} />
                   <Route path="/app/negotiations" element={<NegotiationInbox />} />
                   <Route path="/app/negotiations/:offerId" element={<NegotiationPage />} />
                   <Route path="/app/negotiation/:offerId" element={<OfferNegotiationRedirect />} />
-                  <Route path="/app/negotiations" element={<Navigate to="/app/market-demand" replace />} />
-                  <Route path="/app/negotiation" element={<Navigate to="/app/market-demand" replace />} />
+                  <Route path="/app/negotiation" element={<Navigate to="/app/negotiations" replace />} />
                   <Route path="/app/profile" element={<Profile />} />
                   <Route path="/app/support" element={<Support />} />
                   <Route path="/app/settings" element={<Settings />} />
                   <Route path="/app/audit-trail" element={<AuditTrail />} />
                   <Route path="/app/assistant" element={<ProcurementAssistantPage />} />
-                  <Route path="/app/procurement" element={<Navigate to="/app/receiver/providers" replace />} />
+                  <Route path="/app/procurement" element={<Navigate to="/app/receiver/overview" replace />} />
                   <Route path="/settings" element={<Navigate to="/app/settings" replace />} />
                   <Route path="/profile" element={<Navigate to="/app/profile" replace />} />
 
                   {/* Receiver Routes */}
                   <Route path="/app/receiver/assistant" element={<ProcurementAssistantPage />} />
                   <Route path="/app/receiver/overview" element={<ReceiverOverview />} />
-                  <Route path="/app/receiver/demand" element={<ReceiverDemand />} />
+                  <Route path="/app/receiver/demand" element={<Navigate to="/app/receiver/overview" replace />} />
+                  <Route path="/app/receiver/cart" element={<ReceiverCart />} />
+                  <Route path="/app/receiver/checkout" element={<ReceiverCheckout />} />
+                  <Route path="/app/receiver/checkout/confirmation" element={<ReceiverCheckoutConfirmation />} />
                   <Route path="/app/receiver/providers/:materialId" element={<ProviderMaterialDetails />} />
-                  <Route path="/app/receiver/providers" element={<ReceiverProviders />} />
+                  <Route path="/app/receiver/passports/:materialId/negotiate" element={<PassportOfferStartPage />} />
+                  <Route path="/app/receiver/providers" element={<Navigate to="/app/receiver/overview" replace />} />
                   <Route path="/app/receiver/inventory" element={<ReceiverInventory />} />
-                  <Route path="/app/receiver/capacity" element={<Navigate to="/app/receiver/demand?capacity=1" replace />} />
-                  <Route path="/app/receiver/incoming-requests" element={<ReceiverIncomingRequests />} />
-                  <Route path="/app/receiver/incoming" element={<Navigate to="/app/receiver/incoming-requests" replace />} />
+                  <Route path="/app/receiver/capacity" element={<Navigate to="/app/receiver/overview" replace />} />
+                  <Route path="/app/receiver/incoming-requests" element={<Navigate to="/app/receiver/overview" replace />} />
+                  <Route path="/app/receiver/incoming" element={<Navigate to="/app/receiver/overview" replace />} />
                   <Route path="/app/receiver/deliveries" element={<Navigate to="/app/bookings-deliveries" replace />} />
                   <Route path="/app/receiver/verification" element={<ReceiverVerificationPage />} />
                 </Route>
@@ -199,6 +235,7 @@ export default function App() {
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
+          </ErrorBoundary>
         </Router>
       </GreenLoopStoreProvider>
     </AuthProvider>

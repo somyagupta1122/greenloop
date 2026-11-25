@@ -54,7 +54,7 @@ export function createWhatsAppController(whatsAppService) {
       }
 
       const result = whatsAppService.handleIncomingWebhook({
-        from: fromPhone || '+918178588055',
+        from: fromPhone || 'incoming-contractor',
         body: incomingBody || '15t rebar at Okhla',
       });
 
@@ -70,6 +70,11 @@ export function createWhatsAppController(whatsAppService) {
         'Cache-Control': 'no-store',
       });
       res.end(result.twiml);
+      return true;
+    },
+
+    getMessages({ res }) {
+      sendJson(res, 200, { messages: whatsAppService.getRecentMessages ? whatsAppService.getRecentMessages() : [] });
       return true;
     },
   };

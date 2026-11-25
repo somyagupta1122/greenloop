@@ -5,9 +5,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBackend } from './databaseHarness.mjs';
 import {
+  generateDynamicSpecQuestions,
   generateSpecQuestions,
   formatSelectedSpecsBadges,
 } from '../../shared/domain/specQuestionGenerator.ts';
+
+test('dynamic spec questions use material and OCR clues and allow unknown answers', () => {
+  const questions = generateDynamicSpecQuestions('', ['ISMB 300', 'IS 2062 E250']);
+  assert.equal(questions.length, 2);
+  assert.equal(questions[0].title, 'Section Profile & Depth');
+  assert.ok(questions.length <= 4);
+  for (const question of questions) {
+    assert.ok(question.options.some((option) => option.label === 'Other / Enter manually'));
+    assert.ok(question.options.some((option) => option.label === "I don't know"));
+  }
+});
 
 test('Dynamic AI Material Specification Question Generator (Zero Hardcoding)', async (t) => {
   await t.test('1. Generates 2 critical buyer parameters for Steel Rebar / Sariya', () => {

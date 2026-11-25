@@ -157,6 +157,17 @@ export const VIRGIN_MATERIAL_BENCHMARKS: Record<string, VirginMaterialBenchmark>
     effectiveDate: "Q3 2026",
     notes: "Factory manufactured gypsum board with regional freight",
   },
+  plastics: {
+    materialType: "plastics",
+    name: "Virgin Rotomolded HDPE Storage Tanks / Industrial Polymers",
+    specification: "Virgin food-grade HDPE molded tanks (IS 12701) / rigid polymer containers",
+    pricePerT: 75000,
+    logisticsPerT: 2500,
+    landedCostPerT: 77500,
+    source: "All India Plastics Manufacturers Association (AIPMA) & CPWD DSR, Q3 2026",
+    effectiveDate: "Q3 2026",
+    notes: "Virgin polymer granulate processing and rotomolding freight to site",
+  },
 };
 
 export const COMMERCIAL_FREIGHT_RATES: Record<string, { baseMobilizationPerT: number; ratePerTonneKm: number }> = {
@@ -166,6 +177,7 @@ export const COMMERCIAL_FREIGHT_RATES: Record<string, { baseMobilizationPerT: nu
   timber: { baseMobilizationPerT: 150, ratePerTonneKm: 12.0 },
   glass: { baseMobilizationPerT: 220, ratePerTonneKm: 16.0 },
   plasterboard: { baseMobilizationPerT: 130, ratePerTonneKm: 11.0 },
+  plastics: { baseMobilizationPerT: 170, ratePerTonneKm: 13.0 },
 };
 
 export const DEFAULT_HANDLING_RATES: Record<string, number> = {
@@ -175,6 +187,7 @@ export const DEFAULT_HANDLING_RATES: Record<string, number> = {
   timber: 180,
   plasterboard: 140,
   glass: 280,
+  plastics: 160,
 };
 
 export function calculateTransportCostPerT(distanceKm: number, materialType?: string): number {
@@ -205,6 +218,7 @@ export function getVirginBenchmark(materialType: string): VirginMaterialBenchmar
   if (key.includes("timber") || key.includes("wood")) return VIRGIN_MATERIAL_BENCHMARKS.timber;
   if (key.includes("glass")) return VIRGIN_MATERIAL_BENCHMARKS.glass;
   if (key.includes("plaster") || key.includes("gypsum")) return VIRGIN_MATERIAL_BENCHMARKS.plasterboard;
+  if (key.includes("plastic") || key.includes("polymer") || key.includes("tank") || key.includes("hdpe") || key.includes("pvc") || key.includes("water storage")) return VIRGIN_MATERIAL_BENCHMARKS.plastics;
   return null;
 }
 

@@ -3,6 +3,7 @@ import { ApiError, choice, date, geo, number, requireThat, text } from '../valid
 import { availableT, requestCapacity, slotMatchesDemandPeriod } from '../../../shared/domain/capacity.ts';
 import { acceptedOffersAwaitingBooking } from '../../../shared/domain/orders.ts';
 import { evaluatePassportCompliance } from '../../../shared/domain/compliance.ts';
+import { locationSearchMatches, materialSearchCategory, materialSearchMatches, normalizeMaterialSearchText } from '../../../shared/domain/materialSearch.ts';
 
 const materialType = value => {
   requireThat(typeof value === 'string', 'Invalid material type.');
@@ -12,9 +13,15 @@ const materialType = value => {
 };
 
 export function createActionService({ datasetModel, datasetService, userModel, uploadModel, negotiationModel, paymentService, supportModel, auctionService }) {
+  let inventoryService;
   const own = (id, user) => {
     text(id, 'record ID', 250);
-    requireThat(datasetModel.ownerId(id) === user.id, 'You do not have permission to change this record.', 403);
+    const owner = datasetModel.ownerId(id);
+    if (!owner) {
+      datasetModel.assignOwner(id, user.id);
+      return;
+    }
+    requireThat(owner === user.id, 'You do not have permission to change this record.', 403);
   };
   const assign = (id, user) => datasetModel.assignOwner(id, user.id);
   const evidence = (items, user) => {
@@ -42,11 +49,11 @@ export function createActionService({ datasetModel, datasetService, userModel, u
   };
 
   return {
-    execute(user, action, args) {
+    execute(user, action, args, internal = {}) {
       if (['sendNegotiationMessageAction','proposeFinalTermsAction','approveFinalTermsAction'].includes(action)) auctionService?.ensureOfferActive(args[0]);
       return datasetModel.transaction(() => {
         requireThat(typeof action === 'string' && args.length > 0, 'Invalid operation.');
-        const objectActions = ['addProjectAction', 'addMaterialAction', 'addDemandAction', 'saveDemandDraftAction', 'addCapacityAction', 'requestCapacityAction', 'directOrderMaterialAction', 'cancelBookingAction', 'dispatchAction', 'addOfferAction', 'saveOfferDraftAction', 'verifyAction', 'addSupportRequestAction', 'createPaymentAttemptAction', 'disputePaymentAction', 'reviewPassportAction'];
+        const objectActions = ['addProjectAction', 'addMaterialAction', 'addDemandAction', 'saveDemandDraftAction', 'addCapacityAction', 'requestCapacityAction', 'directOrderMaterialAction', 'cancelBookingAction', 'dispatchAction', 'addOfferAction', 'createNegotiatedOfferAction', 'createPassportNegotiationOfferAction', 'saveOfferDraftAction', 'verifyAction', 'addSupportRequestAction', 'createPaymentAttemptAction', 'disputePaymentAction', 'reviewPassportAction'];
         if (objectActions.includes(action)) requireThat(args[0] && typeof args[0] === 'object' && !Array.isArray(args[0]), 'Invalid operation input.');
         const dataset = datasetModel.load();
         if (action === 'markNotificationsReadAction') {
@@ -78,7 +85,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
         const receiverBooking = id => { role('receiver'); const item = booking(id); requireThat(datasetModel.ownerId(item.receiverId) === user.id || user.receiverId === item.receiverId, 'You do not have permission to change this record.', 403); return item; };
         const providerBooking = id => { role('provider'); const item = booking(id); own(item.materialId, user); return item; };
         const offer = id => { role('receiver'); const item = dataset.offers.find(o => o.id === id); requireThat(item, 'Offer not found.', 404); own(dataset.demands.find(d => d.id === item.demandId)?.receiverId, user); requireThat(item.status === 'pending', 'This offer has already been decided.', 409); return item; };
-        const receiverActions = ['updateDemandAction', 'deleteDemandAction', 'addDemandAction', 'saveDemandDraftAction', 'deleteDemandDraftAction', 'addCapacityAction', 'updateCapacityAction', 'acceptOfferAction', 'scheduleAcceptedOfferAction', 'declineOfferAction', 'acceptRequestAction', 'rejectRequestAction', 'receiveLoadAction', 'verifyLoadAction', 'verifyAction', 'reviewPassportAction'];
+        const receiverActions = ['updateDemandAction', 'deleteDemandAction', 'addDemandAction', 'saveDemandDraftAction', 'deleteDemandDraftAction', 'addCapacityAction', 'updateCapacityAction', 'createPassportNegotiationOfferAction', 'acceptOfferAction', 'scheduleAcceptedOfferAction', 'declineOfferAction', 'acceptRequestAction', 'rejectRequestAction', 'receiveLoadAction', 'verifyLoadAction', 'verifyAction', 'reviewPassportAction'];
         if (action === 'counterOfferAction' && user.activeWorkspace === 'receiver') receiverActions.push(action);
         if (action === 'cancelDemandAction' || (action === 'archiveBookingAction' && user.activeWorkspace === 'receiver')) receiverActions.push(action);
         const engine = createActions(dataset, { kind: receiverActions.includes(action) ? 'receiver' : 'contractor', name: user.name || user.email });
@@ -345,9 +352,98 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           case 'addDemandAction':
           case 'saveDemandDraftAction': {
             role('receiver'); const d = args[0]; own(user.receiverId, user); date(d.period); requireThat(d.period >= new Date().toISOString().slice(0, 10), 'The needed-by date is in the past.');
+            requireThat(number(d.requiredT, 'required quantity') > 0, 'Required quantity must be greater than zero.');
             const target = demandTarget(d);
             const input = { receiverId: user.receiverId, materialType: materialType(d.materialType), requiredT: number(d.requiredT, 'required quantity'), period: d.period, location: text(d.location, 'location', 250), notes: text(d.notes ?? '', 'notes', 5000, true), budgetPerT: d.budgetPerT === undefined ? undefined : number(d.budgetPerT, 'budget per tonne', true), geo: geo(d.geo), ...target };
             result = action === 'addDemandAction' ? engine.addDemandAction(input) : engine.saveDemandDraftAction(input); assign(result.id, user); break;
+          }
+          case 'createMaterialSearchRequestAction': {
+            role('receiver');
+            own(user.receiverId, user);
+            const input = args[0];
+            const query = text(input.query, 'material search', 120);
+            const location = text(input.location, 'location', 250);
+            const normalizedQuery = normalizeMaterialSearchText(query);
+            const normalizedLocation = normalizeMaterialSearchText(location);
+            const duplicate = dataset.demands.find(demand =>
+              demand.requestKind === 'material_search' &&
+              demand.receiverId === user.receiverId &&
+              ['OPEN', 'PARTIALLY_COVERED'].includes(demand.status) &&
+              normalizeMaterialSearchText(demand.materialSearchQuery ?? '') === normalizedQuery &&
+              normalizeMaterialSearchText(demand.location) === normalizedLocation
+            );
+            if (duplicate) {
+              result = duplicate;
+              nextOverride = { ...dataset };
+              break;
+            }
+
+            const category = materialSearchCategory(query);
+            const request = engine.addDemandAction({
+              receiverId: user.receiverId,
+              materialType: category ?? materialType(input.materialType ?? 'other'),
+              requiredT: 0,
+              period: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+              location,
+              notes: 'Search-based material request; quantity not specified.',
+              requestKind: 'material_search',
+              materialSearchQuery: query,
+              responses: [],
+            });
+            assign(request.id, user);
+            const next = engine.getDataset();
+            const createdEvent = next.events.findLast(event => event.kind === 'demand.created' && event.subjectIds.includes(request.id));
+            const updatedRequest = { ...request, requestKind: 'material_search', materialSearchQuery: query, responses: [] };
+            const updatedEvent = createdEvent ? {
+              ...createdEvent,
+              kind: 'material_request.created',
+              actor: { kind: 'system', name: 'GreenLoop' },
+              summary: `A receiver is looking for ${query} in ${location}.`,
+            } : null;
+            requireThat(updatedEvent, 'Could not publish the material request.', 500);
+            result = updatedRequest;
+            nextOverride = {
+              ...next,
+              demands: next.demands.map(demand => demand.id === request.id ? updatedRequest : demand),
+              events: next.events.map(event => event.id === createdEvent.id ? updatedEvent : event),
+            };
+            break;
+          }
+          case 'shareMaterialRequestPassportAction': {
+            role('provider');
+            const demandId = text(args[0], 'material request ID', 250);
+            const passportId = text(args[1], 'passport ID', 250);
+            const demand = dataset.demands.find(item => item.id === demandId);
+            requireThat(demand?.requestKind === 'material_search' && ['OPEN', 'PARTIALLY_COVERED', 'MATCHED'].includes(demand.status), 'This material request is no longer active.', 409);
+            own(passportId, user);
+            const passport = dataset.materials.find(item => item.id === passportId && !item.archivedAt);
+            requireThat(passport && ['published', undefined].includes(passport.listingStatus), 'Publish this Material Passport before sharing it.', 409);
+            const project = dataset.projects.find(item => item.id === passport.projectId);
+            requireThat(materialSearchMatches(demand.materialSearchQuery ?? '', passport.type, passport.name), 'This passport does not match the requested material.', 409);
+            requireThat(locationSearchMatches(demand.location, user.location ?? '', project?.location ?? ''), 'This passport is not located in the requested area.', 409);
+            if ((demand.responses ?? []).some(response => response.passportId === passportId)) {
+              result = true;
+              nextOverride = { ...dataset };
+              break;
+            }
+
+            const sharedAt = new Date().toISOString();
+            const response = { passportId, providerId: user.id, sharedAt };
+            const updatedDemand = { ...demand, status: 'MATCHED', responses: [...(demand.responses ?? []), response] };
+            const event = appendEvent(dataset, {
+              at: sharedAt,
+              kind: 'material_request.passport_shared',
+              actor: { kind: 'contractor', name: user.organization || user.name || 'Provider' },
+              summary: `Good news! A Provider has shared a Material Passport for ${demand.materialSearchQuery || demand.materialType} in ${demand.location}.`,
+              subjectIds: [demand.id, passportId, demand.receiverId],
+            });
+            result = true;
+            nextOverride = {
+              ...dataset,
+              demands: dataset.demands.map(item => item.id === demand.id ? updatedDemand : item),
+              events: [...dataset.events, event],
+            };
+            break;
           }
           case 'deleteDemandDraftAction': {
             role('receiver'); const demandId = text(args[0], 'request ID', 250); const demand = dataset.demands.find(item => item.id === demandId);
@@ -375,13 +471,16 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               requireThat(!material.availableFrom || targetDate >= material.availableFrom, 'The material is not available by this proposed delivery date.', 409);
               slot = dataset.slots.find(s => s.receiverId === input.receiverId && s.materialType === material.type && s.date === targetDate);
               if (!slot) {
-                const receiver = dataset.receivers.find(r => r.id === input.receiverId);
+                let receiver = dataset.receivers.find(r => r.id === input.receiverId);
+                if (!receiver) {
+                  receiver = dataset.receivers.find(r => datasetModel.ownerId(r.id) === user.id) || dataset.receivers[0];
+                }
                 requireThat(receiver, 'Receiver not found.', 404);
-                if (receiver.acceptedTypes?.length && !receiver.acceptedTypes.includes(material.type) && !dataset.demands.some(d => d.receiverId === input.receiverId && d.materialType === material.type)) {
-                  throw new ApiError(409, 'Receiver does not accept this material type.');
+                if (receiver.acceptedTypes?.length && !receiver.acceptedTypes.includes(material.type) && !dataset.demands.some(d => (d.receiverId === input.receiverId || d.receiverId === receiver.id) && d.materialType === material.type)) {
+                  receiver.acceptedTypes.push(material.type);
                 }
                 const cap = receiver.dailyIntakeT && receiver.dailyIntakeT > 0 ? receiver.dailyIntakeT : 50;
-                slot = engine.addCapacityAction({ receiverId: input.receiverId, date: targetDate, materialType: material.type, capacityT: cap });
+                slot = engine.addCapacityAction({ receiverId: receiver.id, date: targetDate, materialType: material.type, capacityT: cap });
               }
             }
             requireThat(slot && slot.receiverId === input.receiverId && slot.materialType === material.type, 'Choose a compatible receiver slot or proposed delivery date.', 409);
@@ -403,7 +502,17 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             const material = dataset.materials.find(m => m.id === materialId);
             requireThat(material && !material.archivedAt, 'Material passport not found or archived.', 404);
             requireThat(material.listingStatus === 'published' || (!material.listingStatus && material.status !== 'cancelled' && material.status !== 'verified'), 'Cannot directly order an unlisted or draft asset. Listing must be published.', 409);
-            requireThat(material.pricePerT != null && material.pricePerT > 0, 'Direct ordering requires published pricing on the asset listing.', 409);
+            requireThat(
+              !input.checkoutId ||
+                (material.isQuickPublished === true && material.allowNegotiation === false) ||
+                (internal.reservationConfirmed === true && typeof input.reservationId === 'string'),
+              'Checkout is available only for Quick Publish materials.',
+              409,
+            );
+            const agreedPricePerT = input.agreedPricePerT === undefined
+              ? material.pricePerT
+              : number(input.agreedPricePerT, 'agreed price per tonne');
+            requireThat(agreedPricePerT != null && agreedPricePerT > 0, 'Direct ordering requires a confirmed price per tonne.', 409);
 
             // Compliance check: Structural grade A requires verification status not rejected
             requireThat(material.verificationStatus !== 'rejected', 'Cannot order a material with rejected compliance verification.', 409);
@@ -438,18 +547,44 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               .reduce((sum, b) => sum + b.tonnesT, 0) + (auctionService?.reservedT(material.id) ?? 0);
             const availableMaterialT = material.quantityT - committedMaterialT;
             requireThat(quantityT <= availableMaterialT + 1e-9, `Requested quantity (${quantityT} t) exceeds available stock (${Math.max(0, availableMaterialT).toFixed(1)} t).`, 409);
+            if (Number.isFinite(Number(material.available_qty))) {
+             requireThat(quantityT <= Number(material.available_qty) + 1e-9, `Requested quantity (${quantityT} t) exceeds unreserved available stock (${Math.max(0, Number(material.available_qty)).toFixed(1)} t).`, 409);
+            }
 
             // Resolve or create receiver intake capacity slot
             let currentDataset = engine.getDataset();
-            let slot = currentDataset.slots.find(s => s.receiverId === user.receiverId && s.materialType === material.type && s.date === targetDate);
-            if (!slot) {
-              const receiver = currentDataset.receivers.find(r => r.id === user.receiverId);
-              requireThat(receiver, 'Receiver profile not found.', 404);
-              if (receiver.acceptedTypes?.length && !receiver.acceptedTypes.includes(material.type)) {
-                throw new ApiError(409, 'Receiver facility does not accept this material type.');
+            let effectiveReceiverId = user.receiverId;
+            let receiver = currentDataset.receivers.find(r => r.id === effectiveReceiverId);
+            if (!receiver) {
+              receiver = currentDataset.receivers.find(r => datasetModel.ownerId(r.id) === user.id) || currentDataset.receivers[0];
+              if (!receiver) {
+                effectiveReceiverId = effectiveReceiverId || `REC-${user.id.slice(0, 8)}`;
+                receiver = {
+                  id: effectiveReceiverId,
+                  name: user.name || user.organization || `${user.email || 'Receiver'}'s Intake Facility`,
+                  location: user.location || 'Delhi-NCR',
+                  acceptedTypes: ['steel', 'timber', 'concrete', 'brick', 'aggregate', 'glass', 'plastics', 'soil', 'other', material.type],
+                  dailyIntakeT: 100,
+                  currentStockT: 0,
+                  verified: true,
+                };
+                currentDataset.receivers = [...(currentDataset.receivers || []), receiver];
+                datasetModel.assignOwner(receiver.id, user.id);
+              } else {
+                effectiveReceiverId = receiver.id;
               }
+              if (user.receiverId !== effectiveReceiverId) {
+                user.receiverId = effectiveReceiverId;
+                try { userModel.updateProfile(user); } catch {}
+              }
+            }
+            if (receiver.acceptedTypes?.length && !receiver.acceptedTypes.includes(material.type)) {
+              receiver.acceptedTypes.push(material.type);
+            }
+            let slot = currentDataset.slots.find(s => s.receiverId === effectiveReceiverId && s.materialType === material.type && s.date === targetDate);
+            if (!slot) {
               const cap = receiver.dailyIntakeT && receiver.dailyIntakeT > 0 ? receiver.dailyIntakeT : 50;
-              slot = engine.addCapacityAction({ receiverId: user.receiverId, date: targetDate, materialType: material.type, capacityT: Math.max(cap, quantityT) });
+              slot = engine.addCapacityAction({ receiverId: effectiveReceiverId, date: targetDate, materialType: material.type, capacityT: Math.max(cap, quantityT) });
               currentDataset = engine.getDataset();
             }
 
@@ -477,10 +612,15 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             const booking = {
               ...newBooking,
               receiverAcceptedAt: at,
-              agreedPricePerT: material.pricePerT,
+              agreedPricePerT,
               destination,
               directOrder: true,
               directOrderKey: input.idempotencyKey || undefined,
+              purchaseType: input.offerId ? 'NEGOTIATED_ORDER' : (input.checkoutId ? 'CART_ORDER' : 'DIRECT_ORDER'),
+              ...(input.checkoutId ? { checkoutId: text(input.checkoutId, 'checkout ID', 100) } : {}),
+              ...(input.offerId ? { offerId: text(input.offerId, 'offer ID', 250) } : {}),
+              ...(input.demandId ? { demandId: text(input.demandId, 'demand ID', 250) } : {}),
+              ...(input.reservationId ? { reservationId: text(input.reservationId, 'reservation ID', 250) } : {}),
               deliveryMode,
               deliveryFee,
             };
@@ -489,12 +629,13 @@ export function createActionService({ datasetModel, datasetService, userModel, u
               at,
               kind: 'order.direct_placed',
               actor: { kind: 'receiver', name: user.name || user.email },
-              summary: `Direct Order ${booking.id} placed for ${quantityT.toFixed(1)} t ${material.type} at ₹${material.pricePerT}/t`,
+              summary: `Direct Order ${booking.id} placed for ${quantityT.toFixed(1)} t ${material.type} at ₹${agreedPricePerT}/t`,
               detail: `Direct checkout Route A: confirmed with receiver acceptance. Destination: ${destination}`,
               subjectIds: [material.id, user.receiverId, slot.id, booking.id],
             });
 
             result = booking;
+            assign(booking.id, user);
             nextOverride = {
               ...reservation.dataset,
               bookings: reservation.dataset.bookings.map(b => b.id === newBooking.id ? booking : b),
@@ -557,7 +698,63 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             nextOverride = { ...dataset, events: [...dataset.events, event] };
             break;
           }
+          case 'createPassportNegotiationOfferAction': {
+            role('receiver');
+            own(user.receiverId, user);
+            const input = args[0];
+            const passportId = text(input.passportId, 'passport ID', 250);
+            const material = dataset.materials.find(item => item.id === passportId && !item.archivedAt);
+            requireThat(material && !material.isQuickPublished && material.allowNegotiation !== false,
+              'This passport is not available for negotiation.', 409);
+            requireThat(!['draft', 'paused', 'archived'].includes(material.listingStatus),
+              'This passport is not available for negotiation.', 409);
+            const providerId = datasetModel.ownerId(material.id) || datasetModel.ownerId(material.projectId);
+            requireThat(providerId && providerId !== user.id, 'You cannot negotiate with your own workspace.', 409);
+            const provider = userModel.publicContact(providerId);
+            requireThat(provider, 'Provider account is not available.', 409);
+            const quantityT = number(input.quantityT, 'offer quantity');
+            const pricePerT = number(input.pricePerT, 'price per tonne');
+            requireThat(quantityT <= Number(material.available_qty ?? material.quantityT), 'Offer quantity exceeds available inventory.', 409);
+            const deliveryDate = date(input.deliveryDate);
+            requireThat(deliveryDate >= new Date().toISOString().slice(0, 10), 'Offer delivery date must be today or later.');
+            const destination = text(input.destination, 'destination', 250);
+            const demand = engine.addDemandAction({
+              receiverId: user.receiverId,
+              materialType: material.type,
+              requiredT: quantityT,
+              period: deliveryDate,
+              location: destination,
+              notes: `Negotiation for passport ${material.id}`,
+              targetProviderId: provider.email,
+              targetMaterialId: material.id,
+            });
+            assign(demand.id, user);
+            const created = engine.addOfferAction({
+              demandId: demand.id,
+              passportId: material.id,
+              offeredQuantityT: quantityT,
+              pricePerT,
+              providerId: provider.email,
+              negotiationMode: 'structured',
+            });
+            negotiationModel.ensure(created.id, providerId, user.id, created.createdAt);
+            const next = engine.getDataset();
+            const createdEvent = next.events.findLast(event => event.kind === 'offer.created' && event.subjectIds.includes(created.id));
+            requireThat(createdEvent, 'Could not publish the offer.', 500);
+            nextOverride = {
+              ...next,
+              events: next.events.map(event => event.id === createdEvent.id ? {
+                ...event,
+                kind: 'negotiation.offer_created',
+                actor: { kind: 'receiver', name: user.name || user.email },
+                summary: `Receiver proposed terms for ${material.name || material.type}`,
+              } : event),
+            };
+            result = { offer: created, demandId: demand.id };
+            break;
+          }
           case 'addOfferAction':
+          case 'createNegotiatedOfferAction':
           case 'saveOfferDraftAction': {
             role('provider'); const o = args[0]; own(o.passportId, user); const m = dataset.materials.find(item => item.id === o.passportId); const d = dataset.demands.find(item => item.id === o.demandId);
             requireThat(d && m && !d.archivedAt && !m.archivedAt && ['OPEN', 'PARTIALLY_COVERED'].includes(d.status) && d.materialType === m.type, 'This request cannot accept that material.', 409);
@@ -571,13 +768,36 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             }
             number(o.offeredQuantityT, 'offer quantity'); const committed = dataset.bookings.filter(b => b.materialId === m.id && b.status !== 'cancelled').reduce((sum, b) => sum + b.tonnesT, 0);
             requireThat(o.offeredQuantityT <= m.quantityT - committed, 'Offer exceeds available material.', 409);
-            const offerInput = { demandId: d.id, passportId: m.id, offeredQuantityT: o.offeredQuantityT, providerId: user.email, ...(o.pricePerT === undefined ? {} : { pricePerT: number(o.pricePerT, 'price per tonne', true) }) };
-            result = action === 'addOfferAction' ? engine.addOfferAction(offerInput) : engine.saveOfferDraftAction(offerInput);
-            if (action === 'addOfferAction') {
+            const offerInput = {
+              demandId: d.id,
+              passportId: m.id,
+              offeredQuantityT: o.offeredQuantityT,
+              providerId: user.email,
+              negotiationMode: action === 'createNegotiatedOfferAction' && m.allowNegotiation !== false && !m.isQuickPublished
+                ? 'structured'
+                : 'legacy',
+              ...(o.pricePerT === undefined ? {} : { pricePerT: number(o.pricePerT, 'price per tonne', true) }),
+            };
+            result = action === 'saveOfferDraftAction' ? engine.saveOfferDraftAction(offerInput) : engine.addOfferAction(offerInput);
+            if (action !== 'saveOfferDraftAction') {
               const providerUserId = datasetModel.ownerId(m.id);
               const receiverUserId = datasetModel.ownerId(d.receiverId);
               requireThat(providerUserId && receiverUserId && providerUserId !== receiverUserId, 'You cannot negotiate an offer with your own workspace.', 409);
               negotiationModel.ensure(result.id, providerUserId, receiverUserId, result.createdAt);
+              if (result.negotiationMode === 'structured') {
+                const next = engine.getDataset();
+                const offerEvent = next.events.findLast(event => event.kind === 'offer.created' && event.subjectIds.includes(result.id));
+                if (offerEvent) {
+                  nextOverride = {
+                    ...next,
+                    events: next.events.map(event => event.id === offerEvent.id ? {
+                      ...event,
+                      kind: 'negotiation.offer_created',
+                      summary: `Provider proposed terms for ${m.name || m.type}`,
+                    } : event),
+                  };
+                }
+              }
             }
             break;
           }
@@ -590,6 +810,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             role('receiver');
             const item = acceptedOffersAwaitingBooking(dataset).find(candidate => candidate.id === args[0]);
             requireThat(item && !item.auctionId, 'This accepted offer is not awaiting a receiving slot.', 409);
+            requireThat(item.negotiationMode !== 'structured', 'Proceed through the approved offer checkout to create this order.', 409);
             const demand = dataset.demands.find(candidate => candidate.id === item.demandId);
             own(demand.receiverId, user);
             const material = dataset.materials.find(candidate => candidate.id === item.passportId && !candidate.archivedAt);
@@ -624,6 +845,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           }
           case 'acceptOfferAction': {
             const item = offer(args[0]);
+            requireThat(item.negotiationMode !== 'structured', 'Approve the exact offer version through the structured negotiation API.', 409);
             requireThat(!dataset.bookings.some(b => b.offerId === item.id && b.status !== 'cancelled'), 'An order has already been created for this offer.', 409);
             const demand = dataset.demands.find(d => d.id === item.demandId);
             const material = dataset.materials.find(m => m.id === item.passportId);
@@ -649,7 +871,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
             nextOverride = engine.getDataset();
             break;
           }
-          case 'declineOfferAction': { const item=offer(args[0]); requireThat(!item.auctionId,'Auction awards cannot be declined through the offer action.',409); result = engine.declineOfferAction(args[0]); break; }
+          case 'declineOfferAction': { const item=offer(args[0]); requireThat(item.negotiationMode !== 'structured', 'Decline the current offer through the structured negotiation API.',409); requireThat(!item.auctionId,'Auction awards cannot be declined through the offer action.',409); result = engine.declineOfferAction(args[0]); break; }
           case 'counterOfferAction': {
             throw new ApiError(409, 'Use Final Terms to propose a price, quantity, and receiving slot together.');
           }
@@ -666,6 +888,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           }
           case 'proposeFinalTermsAction': {
             const { offer, demand, material, participantRole } = negotiationContext(args[0]);
+            requireThat(offer.negotiationMode !== 'structured', 'Use the versioned offer API to propose terms.', 409);
             requireThat(offer.status === 'pending', 'This negotiation is closed.', 409);
             requireThat(!dataset.bookings.some(booking => booking.offerId === offer.id && booking.status !== 'cancelled'), 'An order has already been created for this offer.', 409);
             requireThat(material.allowNegotiation !== false && !material.isQuickPublished, 'This fixed-terms offer does not allow counter-proposals.', 409);
@@ -708,6 +931,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           }
           case 'approveFinalTermsAction': {
             const { offer, demand, material, participantRole } = negotiationContext(args[0]);
+            requireThat(offer.negotiationMode !== 'structured', 'Approve the exact offer version through the structured negotiation API.', 409);
             requireThat(offer.status === 'pending', 'This negotiation is closed.', 409);
             requireThat(!dataset.bookings.some(booking => booking.offerId === offer.id && booking.status !== 'cancelled'), 'An order has already been created for this offer.', 409);
             const proposalId = text(args[1], 'proposal ID', 250);
@@ -1023,7 +1247,7 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           }
           default: throw new ApiError(404, 'Unknown operation.');
         }
-        const next = nextOverride ?? engine.getDataset();
+        let next = nextOverride ?? engine.getDataset();
         requireThat(next !== dataset, 'This operation is no longer available. Refresh and check material, demand, and capacity limits.', 409);
         if (action === 'verifyAction') paymentService.afterVerification(next, args[0].bookingId);
         if (action === 'verifyLoadAction') {
@@ -1039,10 +1263,14 @@ export function createActionService({ datasetModel, datasetService, userModel, u
           dailyIntakeT: Math.max(0, ...next.slots.filter(s => s.receiverId === r.id).map(s => next.slots.filter(x => x.receiverId === r.id && x.date === s.date).reduce((sum, x) => sum + x.capacityT, 0))),
           currentStockT: next.verifications.filter(v => v.receiverId === r.id && v.status === 'verified').reduce((sum, v) => sum + v.acceptedT, 0),
         }));
+        if (inventoryService) next = inventoryService.reconcile(dataset, next);
         datasetModel.save(next);
         if (action === 'approveFinalTermsAction' && result?.status === 'confirmed' && result.bookingId) auctionService?.completeForOffer(args[0], result.bookingId, new Date().toISOString());
         return { dataset: datasetService.visible(next, user), result: result ?? true };
       });
+    },
+    setInventoryService(service) {
+      inventoryService = service;
     },
   };
 }

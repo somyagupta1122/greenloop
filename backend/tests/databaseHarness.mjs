@@ -13,6 +13,14 @@ export async function embeddedDatabase() {
   await database.exec(readFileSync(new URL('../../supabase/migrations/005_material_listing_status.sql', import.meta.url), 'utf8'));
   await database.exec(readFileSync(new URL('../../supabase/migrations/006_material_passport_verification.sql', import.meta.url), 'utf8'));
   await database.exec(readFileSync(new URL('../../supabase/migrations/007_provider_intelligence.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/008_passport_data_intelligence.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/009_inventory_reservations.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/010_offer_deals.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/011_order_logistics.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/012_material_search_requests.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/013_receiver_cart.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/014_quick_publish_listing_mode.sql', import.meta.url), 'utf8'));
+  await database.exec(readFileSync(new URL('../../supabase/migrations/015_structured_passport_negotiations.sql', import.meta.url), 'utf8'));
   // PGlite has one embedded connection. A lease serializes transactions, while
   // production pg pools use PostgreSQL's cross-process advisory transaction lock.
   let queue = Promise.resolve();

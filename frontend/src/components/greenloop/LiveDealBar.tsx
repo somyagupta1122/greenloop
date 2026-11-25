@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { calculateDealTerms } from '@shared/domain/processSimplification';
-import WhatsAppSimulatorModal from './WhatsAppSimulatorModal';
 
 interface LiveDealBarProps {
   currentPrice: number;
@@ -21,7 +20,6 @@ export default function LiveDealBar({
 }: LiveDealBarProps) {
   const [counterPrice, setCounterPrice] = useState<number>(currentPrice);
   const [showCounterInput, setShowCounterInput] = useState(false);
-  const [showWhatsApp, setShowWhatsApp] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
 
   const terms = calculateDealTerms({
@@ -64,44 +62,19 @@ export default function LiveDealBar({
             </span>
             <div>
               <p className="font-archivo font-bold text-ink-900 dark:text-white">
-                DEAL LOCKED &amp; ESCROW SECURED: ₹{terms.agreedPricePerT.toLocaleString('en-IN')}/t • {terms.quantityT}t
+                DEAL TERMS CONFIRMED: ₹{terms.agreedPricePerT.toLocaleString('en-IN')}/t • {terms.quantityT}t
               </p>
               <p className="text-[11px] text-steel-500 dark:text-steel-400">
-                Total: ₹{terms.totalOrderValue.toLocaleString('en-IN')} (HSN {terms.hsnCode}) · Driver Token: <strong>{terms.driverPickupToken}</strong>
+                Total: ₹{terms.totalOrderValue.toLocaleString('en-IN')} (HSN {terms.hsnCode}) · Pickup credentials are issued after verified payment.
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              id="deal-locked-whatsapp-btn"
-              onClick={() => setShowWhatsApp(true)}
-              className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white shadow-xs hover:bg-emerald-700 transition"
-            >
-              <span>📲 Automated WhatsApp (Free)</span>
-            </button>
             <span className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-              Escrow 100% Locked
+              Deal Confirmed
             </span>
           </div>
         </div>
-
-        <WhatsAppSimulatorModal
-          isOpen={showWhatsApp}
-          onClose={() => setShowWhatsApp(false)}
-          payload={{
-            bookingId: terms.driverPickupToken,
-            materialName: "Salvaged Material",
-            quantityTonnes: quantityT,
-            pickupLocation: "Demolition Site, Okhla",
-            dropLocation: "Receiving Yard, Sector 62, Noida",
-            pickupToken: terms.driverPickupToken,
-            magicLinkUrl: `${window.location.origin}/t/${terms.driverPickupToken.toLowerCase()}`,
-            dharamKantaStation: "Shree Ganesh Dharam Kanta, Sector 62, Noida",
-            curfewStatusText: "Delhi Night Window (11:00 PM – 06:30 AM)",
-            eccTaxPaidText: "₹1,400 (Paid by GreenLoop Escrow)",
-          }}
-        />
       </div>
     );
   }
@@ -132,7 +105,7 @@ export default function LiveDealBar({
             </span>
           </div>
           <p className="text-[10px] text-slate-400">
-            Auto-Escrow: ₹{terms.escrowWeighbridgeStageRupees.toLocaleString('en-IN')} (30% Gate) + ₹{terms.escrowTippingStageRupees.toLocaleString('en-IN')} (70% Tipping)
+            Pickup credentials and dispatch details are available on the order after payment is verified.
           </p>
         </div>
 
@@ -194,4 +167,3 @@ export default function LiveDealBar({
     </div>
   );
 }
-

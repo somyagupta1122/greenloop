@@ -2,15 +2,36 @@ import { randomUUID } from 'node:crypto';
 import { choice, requireThat, text } from '../validation.mjs';
 import { calculateLandedCost } from '../../../shared/domain/landedCost.ts';
 import { evaluateWeighbridgeAutoSettlement } from '../../../shared/domain/processSimplification.ts';
+import { locationSearchMatches, materialSearchMatches, normalizeMaterialSearchText } from '../../../shared/domain/materialSearch.ts';
 
 export function createDatasetService({ datasetModel, userModel, negotiationModel, paymentModel, supportModel, adminModel, auctionModel, monetizationService }) {
   const visible = (dataset, user) => {
     dataset = { ...dataset, materials: dataset.materials.filter(item => !item.archivedAt), demands: dataset.demands.filter(item => !item.archivedAt), offers: (dataset.offers ?? []).filter(item => !item.archivedAt) };
-    const mine = id => datasetModel.ownerId(id) === user.id;
+    const mine = id => Boolean(id && typeof id === 'string') && datasetModel.ownerId(id) === user.id;
     const receiving = user.activeWorkspace === 'receiver';
-    const bookings = dataset.bookings.filter(b => receiving ? mine(b.receiverId) : mine(b.materialId));
     const isOwnDemand = d => Boolean(d && (mine(d.id) || mine(d.receiverId) || (user.receiverId && d.receiverId === user.receiverId)));
     const isOwnMaterial = m => Boolean(m && (mine(m.id) || mine(m.projectId)));
+    const isOwnProject = p => Boolean(p && mine(p.id));
+    const isOwnBookingForReceiver = b => Boolean(b && (mine(b.id) || mine(b.receiverId) || (user.receiverId && b.receiverId === user.receiverId) || (b.receiverEmail && b.receiverEmail === user.email)));
+    const isOwnBookingForProvider = b => Boolean(b && (mine(b.id) || mine(b.materialId) || (b.materialId && dataset.materials.some(m => m.id === b.materialId && isOwnMaterial(m)))));
+    const bookings = dataset.bookings.filter(b => receiving ? isOwnBookingForReceiver(b) : isOwnBookingForProvider(b));
+    const materialSearchDemandMatchesProvider = demand => {
+      if (demand.requestKind !== 'material_search' || !demand.materialSearchQuery) return false;
+      if ((demand.responses ?? []).some(response => response.providerId === user.id)) return true;
+      const providerLoc = user.location ?? user.profile?.location ?? '';
+      const matchesMaterial = dataset.materials.some(material => {
+        if (!isOwnMaterial(material) || material.archivedAt) return false;
+        const project = dataset.projects.find(item => item.id === material.projectId);
+        return materialSearchMatches(demand.materialSearchQuery, material.type, material.name) &&
+          locationSearchMatches(demand.location, providerLoc, project?.location ?? '');
+      });
+      if (matchesMaterial) return true;
+      return dataset.projects.some(project => {
+        if (!isOwnProject(project)) return false;
+        return locationSearchMatches(demand.location, providerLoc, project.location) &&
+          (demand.materialType ? dataset.materials.some(m => isOwnMaterial(m) && m.type === demand.materialType) : true);
+      });
+    };
     const isProviderForOffer = o => Boolean((user.email && o.providerId === user.email) || mine(o.passportId) || dataset.materials.some(m => m.id === o.passportId && isOwnMaterial(m)));
     const offers = (dataset.offers ?? []).filter(o => {
       const demand = dataset.demands.find(d => d.id === o.demandId);
@@ -18,7 +39,9 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
         return o.status !== 'draft' && isOwnDemand(demand);
       }
       return isProviderForOffer(o);
-    }).map(offer => receiving && offer.status !== 'accepted' ? { ...offer, providerId: 'Provider' } : offer);
+    }).map(offer => receiving && (offer.negotiationMode === 'structured' || offer.status !== 'accepted')
+      ? { ...offer, providerId: 'Provider' }
+      : offer);
     const visibleOfferIds = new Set(offers.map(offer => offer.id));
     for (const offer of dataset.offers ?? []) {
       if (offer.status === 'draft') continue;
@@ -30,8 +53,16 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
         negotiationModel.ensure(offer.id, providerUserId, receiverUserId, offer.createdAt);
       }
     }
-    const materials = dataset.materials.filter(m => (!receiving && mine(m.id)) || bookings.some(b => b.materialId === m.id) || offers.some(o => o.passportId === m.id));
-    const subjects = new Set([...materials, ...bookings, ...offers, ...dataset.projects.filter(p => mine(p.id)), ...dataset.receivers.filter(r => mine(r.id)), ...dataset.demands.filter(d => isOwnDemand(d) || (!receiving && d.targetProviderId === user.email))].map(x => x.id));
+    const ownedDemands = dataset.demands.filter(isOwnDemand);
+    const sharedResponsePassportIds = new Set(receiving
+      ? ownedDemands.flatMap(demand => (demand.responses ?? []).map(response => response.passportId))
+      : []);
+    const materials = dataset.materials.filter(m => (!receiving && mine(m.id)) || bookings.some(b => b.materialId === m.id) || offers.some(o => o.passportId === m.id) || sharedResponsePassportIds.has(m.id));
+    const visibleSearchRequests = dataset.demands.filter(demand =>
+      demand.requestKind === 'material_search' &&
+      (receiving ? isOwnDemand(demand) : materialSearchDemandMatchesProvider(demand))
+    );
+    const subjects = new Set([...materials, ...bookings, ...offers, ...dataset.projects.filter(p => mine(p.id)), ...dataset.receivers.filter(r => mine(r.id)), ...dataset.demands.filter(d => isOwnDemand(d) || (!receiving && d.targetProviderId === user.email) || (!receiving && !d.requestKind && !d.targetProviderId)), ...visibleSearchRequests].map(x => x.id));
     const slots = dataset.slots.filter(s => receiving || s.date >= new Date().toISOString().slice(0, 10) || bookings.some(b => b.slotId === s.id)).map(s => ({ ...s, reservedT: dataset.bookings.filter(b => b.slotId === s.id && b.status === 'confirmed' && !bookings.some(ownBooking => ownBooking.id === b.id)).reduce((total, b) => total + b.tonnesT, 0) }));
     const transactionContacts = bookings.filter(booking => booking.receiverAcceptedAt && booking.status !== 'cancelled').flatMap(booking => {
       const contactUserId = datasetModel.ownerId(receiving ? booking.materialId : booking.receiverId);
@@ -90,9 +121,11 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
         ...(material.pricePerT !== undefined ? { pricePerT: material.pricePerT } : {}),
         ...(material.availableFrom ? { availableFrom: material.availableFrom } : {}),
         ...(material.geo || project.geo ? { geo: material.geo ?? project.geo } : {}),
-        ...(material.image ? { image: material.image } : {}),
-        ...(material.coverImage ? { coverImage: material.coverImage } : {}),
-        ...(material.photoUrl ? { photoUrl: material.photoUrl } : {}),
+        ...(material.image || (material.evidence ?? []).find(e => e.kind === 'site-photo' || e.kind === 'photo')?.ref ? { image: material.image || (material.evidence ?? []).find(e => e.kind === 'site-photo' || e.kind === 'photo')?.ref } : {}),
+        ...(material.coverImage || (material.evidence ?? []).find(e => e.kind === 'site-photo' || e.kind === 'photo')?.ref ? { coverImage: material.coverImage || (material.evidence ?? []).find(e => e.kind === 'site-photo' || e.kind === 'photo')?.ref } : {}),
+        ...(material.photoUrl || (material.evidence ?? []).find(e => e.kind === 'site-photo' || e.kind === 'photo')?.ref ? { photoUrl: material.photoUrl || (material.evidence ?? []).find(e => e.kind === 'site-photo' || e.kind === 'photo')?.ref } : {}),
+        ...(material.specifications ? { specifications: material.specifications } : {}),
+        ...(material.specificationBadges ? { specificationBadges: material.specificationBadges } : {}),
         allowNegotiation: material.allowNegotiation !== false,
         isQuickPublished: Boolean(material.isQuickPublished),
       }];
@@ -129,10 +162,18 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
         if (d.status === 'DRAFT') {
           return isOwnDemand(d);
         }
+        if (d.requestKind === 'material_search') {
+          return receiving ? isOwnDemand(d) : materialSearchDemandMatchesProvider(d);
+        }
         if (receiving) return true;
         return (!d.targetProviderId || d.targetProviderId === user.email) || (d.auctionId && visibleOfferIds.has((dataset.offers ?? []).find(o => o.demandId === d.id)?.id));
       }).map(d => ({
         ...d,
+        ...(d.requestKind === 'material_search' ? {
+          responses: (d.responses ?? [])
+            .filter(response => receiving || response.providerId === user.id)
+            .map(({ passportId, sharedAt }) => ({ passportId, sharedAt })),
+        } : {}),
         isOwner: isOwnDemand(d),
         ownerId: datasetModel.ownerId(d.id),
         coveredT: dataset.bookings.filter(b => b.demandId === d.id && b.status === 'confirmed').reduce((sum, b) => sum + b.tonnesT, 0)
@@ -158,10 +199,25 @@ export function createDatasetService({ datasetModel, userModel, negotiationModel
     }
     current.activeWorkspace ??= current.workspaces[0];
     const dataset = datasetModel.load();
-    if (current.workspaces.includes('receiver') && !current.receiverId) {
-      current.receiverId = `R-${randomUUID()}`;
-      dataset.receivers.push({ id: current.receiverId, name: current.organization || current.name || current.email, location: current.location || '', dailyIntakeT: 0, currentStockT: 0, acceptedTypes: [], distanceKm: 0, distanceKnown: false, researchHistory: [], manualDetailsHistory: [] });
-      datasetModel.assignOwner(current.receiverId, current.id);
+    if (current.workspaces.includes('receiver')) {
+      if (!current.receiverId) {
+        current.receiverId = `R-${randomUUID()}`;
+      }
+      if (!dataset.receivers.some(r => r.id === current.receiverId)) {
+        dataset.receivers.push({
+          id: current.receiverId,
+          name: current.organization || current.name || current.email,
+          location: current.location || '',
+          dailyIntakeT: 100,
+          currentStockT: 0,
+          acceptedTypes: ['steel', 'timber', 'concrete', 'brick', 'aggregate', 'glass', 'plastics', 'soil', 'other'],
+          distanceKm: 0,
+          distanceKnown: false,
+          researchHistory: [],
+          manualDetailsHistory: [],
+        });
+        datasetModel.assignOwner(current.receiverId, current.id);
+      }
     }
     if (input.websiteUrl !== undefined) {
       requireThat(current.receiverId, 'Enable the Receiver workspace before adding a facility website.', 400);

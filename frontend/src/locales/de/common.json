@@ -184,7 +184,7 @@
       "tools": "Werkzeuge"
     },
     "items": {
-      "negotiationChat": "Verhandlungschat",
+      "negotiationChat": "Angebote & Verhandlungen",
       "explore": "Startseite",
       "assistant": "KI-Copilot",
       "dashboard": "Dashboard",
@@ -305,7 +305,7 @@
   },
   "acceptedOrders": {"awaitingSchedule":"Termin ausstehend","receiverHint":"Angebot angenommen. Wähle eine Annahmekapazität, um die Buchung zu bestätigen.","providerHint":"Angebot angenommen. Der Empfänger plant einen Annahmetermin.","chooseSlot":"Annahmetermin","schedule":"Buchung bestätigen","receivingPlan":"Annahme planen","failed":"Die Buchung konnte nicht bestätigt werden. Prüfe die aktuelle Kapazität und versuche es erneut."},
   "negotiationChat": {
-    "open": "Verhandlungschat",
+    "open": "Angebote & Verhandlungen",
     "sending": "Wird gesendet…",
     "failed": "Die Nachricht konnte nicht gesendet werden. Dein Entwurf bleibt hier; versuche es erneut.",
     "closed": "Diese Unterhaltung ist geschlossen. Frühere Nachrichten bleiben lesbar.",
@@ -313,11 +313,11 @@
     "accepted": "Angebot angenommen."
   },
   "negotiationInbox": {
-    "subtitle": "Nachrichten und Verhandlungen mit deinen Anbietern oder Empfängern.",
-    "empty": "Noch keine Unterhaltungen. Chats erscheinen hier, wenn ein Angebot für eine Anfrage gesendet wird.",
+    "subtitle": "Versionierte Angebote und ihren aktuellen Status ansehen.",
+    "empty": "Noch keine Angebote. Angebote und Gegenangebote erscheinen hier.",
     "viewOffers": "Angebote ansehen",
     "unread": "{{count}} ungelesen",
-    "openConversation": "Chat öffnen und verhandeln",
-    "back": "Zurück zu den Chats"
+    "openConversation": "Angebot ansehen",
+    "back": "Zurück zu den Angeboten"
   }
 }

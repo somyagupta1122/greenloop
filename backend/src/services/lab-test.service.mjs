@@ -55,7 +55,7 @@ export function createLabTestService({ datasetModel, datasetService, userModel }
 
         const labId = input.labId ? text(input.labId, 'lab ID', 100) : 'shriram-institute';
         const siteLocation = input.siteLocation ? text(input.siteLocation, 'site location', 500) : (material.surveyNotes || 'Demolition Project Yard, Delhi/NCR');
-        const phone = input.siteContactPhone ? text(input.siteContactPhone, 'contact phone', 30) : '+91 98100 12345';
+        const phone = input.siteContactPhone ? text(input.siteContactPhone, 'contact phone', 30) : '';
         const preferredDate = input.preferredPickupDate ? text(input.preferredPickupDate, 'pickup date', 50) : new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 
         const booking = createSamplePickupBooking({

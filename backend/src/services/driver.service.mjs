@@ -14,24 +14,37 @@ import { calculateTwoStageEscrow, calculateContaminationPenalty } from '../../..
 import { generateEWayBill } from '../../../shared/domain/ewayBill.ts';
 import { calculateRollingWindow, resolveGateQueueStatus } from '../../../shared/domain/deliveryWindow.ts';
 import { evaluateDelhiCurfew, calculateDelhiEcc } from '../../../shared/domain/delhiMcdCurfew.ts';
+import { requireThat } from '../validation.mjs';
 
-export function createDriverService({ datasetModel, paymentService }) {
+export function createDriverService({ datasetModel, paymentService, pickupTokenService }) {
   const demoTrips = new Map();
   const gateQueueStates = new Map();
+
+  function resolveBooking(dataset, token) {
+    if (token.split(".").length === 3 && pickupTokenService) {
+      const claims = pickupTokenService.verify(token);
+      const booking = (dataset.bookings || []).find((item) => item.id === claims.bookingId);
+      requireThat(booking && booking.pickupToken === token && booking.pickupTokenJti === claims.jti,
+        "Pickup token is not active for this order.", 401);
+      return booking;
+    }
+    const normToken = token.toLowerCase().trim();
+    return (dataset.bookings || []).find(
+      (item) =>
+        item.id.toLowerCase() === normToken ||
+        (item.loadRef && item.loadRef.toLowerCase() === normToken) ||
+        item.id.toLowerCase().replace(/[^a-z0-9]/g, "").endsWith(normToken.replace(/[^a-z0-9]/g, ""))
+    );
+  }
 
   return {
     getTrip(token) {
       if (!token) return null;
-      const normToken = String(token).toLowerCase().trim();
+      const rawToken = String(token).trim();
+      const normToken = rawToken.toLowerCase();
       const dataset = datasetModel.load();
 
-      // Find booking matching token
-      let booking = (dataset.bookings || []).find(
-        (b) =>
-          b.id.toLowerCase() === normToken ||
-          (b.loadRef && b.loadRef.toLowerCase() === normToken) ||
-          b.id.toLowerCase().replace(/[^a-z0-9]/g, '').endsWith(normToken.replace(/[^a-z0-9]/g, ''))
-      );
+      const booking = resolveBooking(dataset, rawToken);
 
       // Check in-memory demo trips
       const demoState = demoTrips.get(normToken);
@@ -46,7 +59,7 @@ export function createDriverService({ datasetModel, paymentService }) {
         return {
           tripId: 'TRK-OT-01-CT-A482',
           bookingId: 'BK-DEMO-A482',
-          token: normToken,
+          token: rawToken.split(".").length === 3 ? rawToken : normToken,
           mcdWorkOrder: 'MCD/C&D/2026/TRK-A482',
           vehicleNumber: 'DL 1L AA 8241',
           transporterName: 'Delhi MCD Empaneled Carrier (Fleet #14)',
@@ -204,6 +217,7 @@ export function createDriverService({ datasetModel, paymentService }) {
         isDelivered,
         actualTonnes: verification?.actualT || booking.actualT,
         verifiedAt: verification?.verifiedAt || booking.deliveredAt,
+        pickupConfirmedAt: booking.pickupConfirmedAt,
       };
     },
 
@@ -222,15 +236,11 @@ export function createDriverService({ datasetModel, paymentService }) {
 
     recordWeighbridgeSlip(token, input = {}) {
       if (!token) throw new Error('Driver token is required.');
-      const normToken = String(token).toLowerCase().trim();
+      const rawToken = String(token).trim();
+      const normToken = rawToken.toLowerCase();
       const dataset = datasetModel.load();
 
-      let booking = (dataset.bookings || []).find(
-        (b) =>
-          b.id.toLowerCase() === normToken ||
-          (b.loadRef && b.loadRef.toLowerCase() === normToken) ||
-          b.id.toLowerCase().replace(/[^a-z0-9]/g, '').endsWith(normToken.replace(/[^a-z0-9]/g, ''))
-      );
+      const booking = resolveBooking(dataset, rawToken);
 
       const actualT = Number(input.actualT) > 0 ? Number(input.actualT) : 11.95;
       const dharamKantaName = input.dharamKantaName || 'Shri Balaji Dharam Kanta (Okhla)';

@@ -192,7 +192,6 @@ test('NABL-Accredited Lab Test Integration & IS Code Certification (Milestone 20
         materialId,
         labId: 'shriram-institute',
         siteLocation: 'Plot 10, Udyog Vihar Phase 4, Gurgaon',
-        siteContactPhone: '+91 98112 00000',
         preferredPickupDate: '2026-11-05',
       });
       assert.equal(pickupJson.success, true);

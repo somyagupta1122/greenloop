@@ -25,7 +25,11 @@ export default function SignInForm() {
     e.preventDefault(); if (submitting) return; setError(""); setSubmitting(true);
     try {
       const account = await login(email, password, rememberMe);
-      navigate(account.workspaces.length ? "/app" : "/onboarding");
+      if (!account.workspaces || !account.workspaces.length) {
+        navigate("/onboarding");
+      } else {
+        navigate(account.activeWorkspace === "receiver" ? "/app/receiver/overview" : "/app/explore");
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : t("backend.signInFailed")); }
     finally { setSubmitting(false); }
   };

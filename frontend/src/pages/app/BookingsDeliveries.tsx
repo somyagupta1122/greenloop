@@ -75,7 +75,7 @@ export function getCompactStatus(
     return { label: "In Transit", tone: "blue" };
   }
   const payments = (dataset.payments || []).filter((p) => p.bookingId === booking.id);
-  const payment = payments[0];
+  const payment = payments.find((p) => p.paymentStatus === "paid" || p.paymentStatus === "adjustment") || payments[0];
   const isPaid = payment?.paymentStatus === "paid" || payment?.paymentStatus === "adjustment";
   if (!isPaid) {
     return { label: "Payment Due", tone: "emerald" };
@@ -264,7 +264,10 @@ export default function BookingsDeliveries() {
     });
   }, [dataset.bookings, dataset.materials, dataset.verifications, dataset.events]);
 
-  const awaitingOffers = useMemo(() => acceptedOffersAwaitingBooking(dataset), [dataset]);
+  const awaitingOffers = useMemo(
+    () => acceptedOffersAwaitingBooking(dataset).filter((offer) => offer.negotiationMode !== "structured"),
+    [dataset],
+  );
   const visibleAwaitingOffers = awaitingOffers.filter((offer) => {
     if (activeTab !== "ALL" && activeTab !== "ACTIVE") return false;
     const material = dataset.materials.find((item) => item.id === offer.passportId);
@@ -299,6 +302,18 @@ export default function BookingsDeliveries() {
       .filter(({ tab }) => activeTab === "ALL" || tab === activeTab)
       .sort((a, b) => b.booking.createdAt.localeCompare(a.booking.createdAt));
   }, [bookingsWithMeta, activeTab, search, dataset.providerListings]);
+
+  const groupedBookings = useMemo(() => {
+    const groups = new Map<string, { checkoutId?: string; items: BookingFacts[] }>();
+    for (const facts of visibleBookings) {
+      const checkoutId = facts.booking.checkoutId;
+      const key = checkoutId ? `checkout:${checkoutId}` : `booking:${facts.booking.id}`;
+      const group = groups.get(key) ?? { ...(checkoutId ? { checkoutId } : {}), items: [] };
+      group.items.push(facts);
+      groups.set(key, group);
+    }
+    return [...groups.entries()].map(([id, group]) => ({ id, ...group }));
+  }, [visibleBookings]);
 
   const activeCount = counts.ACTIVE + counts.SCHEDULED + counts.IN_TRANSIT;
   const selectedFacts = selectedId
@@ -529,21 +544,31 @@ export default function BookingsDeliveries() {
                       Confirmed Orders & Deliveries ({visibleBookings.length})
                     </h3>
                   )}
-                  <motion.div
-                    aria-label="Orders list"
-                    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-start"
-                    initial={reduceMotion ? false : "hidden"}
-                    animate="show"
-                    variants={{ hidden: {}, show: { transition: { staggerChildren: 0.04 } } }}
-                  >
-                    {visibleBookings.map((facts) => (
-                      <OrderCompactSummaryCard
-                        key={facts.booking.id}
-                        facts={facts}
-                        onClick={() => handleOrderSelect(facts.booking.id)}
-                      />
+                  <div aria-label="Orders list" className="space-y-5">
+                    {groupedBookings.map((group) => (
+                      <section key={group.id} aria-label={group.checkoutId ? `Checkout ${group.checkoutId}` : undefined}>
+                        {group.checkoutId && (
+                          <h4 className="mb-2 font-archivo text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                            Checkout {group.checkoutId} · {group.items.length} order{group.items.length === 1 ? "" : "s"}
+                          </h4>
+                        )}
+                        <motion.div
+                          className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+                          initial={reduceMotion ? false : "hidden"}
+                          animate="show"
+                          variants={{ hidden: {}, show: { transition: { staggerChildren: 0.04 } } }}
+                        >
+                          {group.items.map((facts) => (
+                            <OrderCompactSummaryCard
+                              key={facts.booking.id}
+                              facts={facts}
+                              onClick={() => handleOrderSelect(facts.booking.id)}
+                            />
+                          ))}
+                        </motion.div>
+                      </section>
                     ))}
-                  </motion.div>
+                  </div>
                 </div>
               )
             )}

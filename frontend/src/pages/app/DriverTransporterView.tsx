@@ -41,6 +41,7 @@ interface TripData {
   isDelivered: boolean;
   actualTonnes?: number;
   verifiedAt?: string;
+  pickupConfirmedAt?: string;
 }
 
 export default function DriverTransporterView() {
@@ -64,10 +65,32 @@ export default function DriverTransporterView() {
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<any>(null);
   const [showEwbModal, setShowEwbModal] = useState(false);
+  const [confirmingPickup, setConfirmingPickup] = useState(false);
+  const [pickupConfirmationError, setPickupConfirmationError] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const effectiveToken = token || "ot-01-ct-a482";
+
+  const handleConfirmPickup = async () => {
+    if (confirmingPickup || !trip || trip.pickupConfirmedAt) return;
+    setConfirmingPickup(true);
+    setPickupConfirmationError("");
+    try {
+      const response = await fetch("/api/driver/pickup/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-GreenLoop-Client": "web" },
+        body: JSON.stringify({ pickupToken: effectiveToken }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Pickup confirmation failed.");
+      setTrip({ ...trip, pickupConfirmedAt: result.pickupConfirmedAt });
+    } catch (pickupError) {
+      setPickupConfirmationError(pickupError instanceof Error ? pickupError.message : "Pickup confirmation failed.");
+    } finally {
+      setConfirmingPickup(false);
+    }
+  };
 
   useEffect(() => {
     async function fetchTrip() {
@@ -435,6 +458,31 @@ export default function DriverTransporterView() {
           </div>
         </div>
 
+        {effectiveToken.split(".").length === 3 && (
+          <section className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs dark:border-emerald-900/60 dark:bg-[#16271e]">
+            {trip.pickupConfirmedAt ? (
+              <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+                Pickup confirmed at {new Date(trip.pickupConfirmedAt).toLocaleString()}.
+              </p>
+            ) : (
+              <>
+                <p className="mb-3 text-xs text-gray-600 dark:text-gray-300">
+                  Confirm once the listed material has been collected. This signed pickup link can confirm collection only once.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleConfirmPickup}
+                  disabled={confirmingPickup}
+                  className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {confirmingPickup ? "Confirming pickup…" : "Confirm material pickup"}
+                </button>
+                {pickupConfirmationError && <p role="alert" className="mt-2 text-xs font-semibold text-rose-600">{pickupConfirmationError}</p>}
+              </>
+            )}
+          </section>
+        )}
+
         {/* Primary Action Area: Dharam Kanta Weighbridge Slip Upload */}
         {isCompleted ? (
           <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50/80 p-5 text-center dark:bg-emerald-950/40 dark:border-emerald-600 shadow-sm space-y-3">
@@ -594,4 +642,3 @@ export default function DriverTransporterView() {
     </div>
   );
 }
-

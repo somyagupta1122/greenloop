@@ -32,12 +32,22 @@ export interface WhatsAppSimulatedMessage {
   buttons?: Array<{ label: string; action: string; url?: string }>;
 }
 
+function requirePickupCredentials(data: WhatsAppDispatchPayload): void {
+  if (
+    typeof data.pickupToken !== 'string' ||
+    !data.pickupToken.trim() ||
+    typeof data.magicLinkUrl !== 'string' ||
+    !data.magicLinkUrl.trim()
+  ) {
+    throw new Error('A verified pickup token and link are required for dispatch.');
+  }
+}
+
 /**
  * Formats official GreenLoop Automated Dispatch Template
  */
 export function formatDriverWhatsAppMessage(data: WhatsAppDispatchPayload): string {
-  const cleanToken = data.pickupToken || `DRV-PICKUP-${data.bookingId.slice(-4).toUpperCase()}`;
-  const magicLink = data.magicLinkUrl || `https://greenloop.in/t/${cleanToken.toLowerCase()}`;
+  requirePickupCredentials(data);
 
   return [
     `*🚚 GREENLOOP AUTOMATED DISPATCH ORDER*`,
@@ -59,9 +69,9 @@ export function formatDriverWhatsAppMessage(data: WhatsAppDispatchPayload): stri
     `💵 *Delhi ECC Green Tax:* ${data.eccTaxPaidText || '₹1,400 (Paid by GreenLoop Escrow)'}`,
     ``,
     `---------------------------------------`,
-    `🔑 *DRIVER PICKUP TOKEN:* *${cleanToken}*`,
+    `🔑 *DRIVER PICKUP TOKEN:* *${data.pickupToken}*`,
     `📲 *Open Live GPS & Upload Dharam Kanta Slip:*`,
-    `${magicLink}`,
+    `${data.magicLinkUrl}`,
     `---------------------------------------`,
     `_No app install required. Tap the link above to view GPS directions and upload weighbridge slip to release payment._`,
   ].join('\n');
@@ -84,6 +94,7 @@ export function generateFreeWhatsAppLink(phone: string, text: string): string {
  * Simulates intelligent automated bot replies when driver messages the GreenLoop WhatsApp bot
  */
 export function generateDriverBotResponse(driverMessage: string, data: WhatsAppDispatchPayload): string {
+  requirePickupCredentials(data);
   const text = (driverMessage || '').toLowerCase();
 
   if (text.includes('kanta') || text.includes('slip') || text.includes('weight') || text.includes('slip upload')) {
@@ -105,4 +116,3 @@ export function generateDriverBotResponse(driverMessage: string, data: WhatsAppD
   // Default driver support assistant
   return `🤖 *GreenLoop Automated Dispatch Assistant:* Received your update. Please tap your live link (${data.magicLinkUrl}) to upload the printed Dharam Kanta thermal slip or navigate to Gate 2.`;
 }
-

@@ -296,7 +296,8 @@ export default function ReceiverVerification() {
     (currentBooking as any)?.agreedPricePerT ??
     material?.pricePerT ??
     4500;
-  const payment = (dataset.payments || []).find((p) => p.bookingId === bookingId);
+  const allPayments = (dataset.payments || []).filter((p) => p.bookingId === bookingId);
+  const payment = allPayments.find((p) => p.paymentStatus === "paid" || p.paymentStatus === "adjustment") || allPayments[0];
   const totalPayable = payment
     ? Math.round(payment.amountMinor / 100)
     : Math.round((currentBooking?.tonnesT ?? expectedTonnes) * unitPrice);

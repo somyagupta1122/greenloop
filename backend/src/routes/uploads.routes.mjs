@@ -1,6 +1,6 @@
-export function uploadRoutes(uploadsController, requireAuth) {
+export function uploadRoutes(uploadsController, requireAuth, optionalAuth) {
   return [
     { method: 'POST', path: '/api/uploads', middleware: [requireAuth], controller: uploadsController.create },
-    { method: 'GET', path: '/api/uploads/:id', middleware: [requireAuth], controller: uploadsController.get },
+    { method: 'GET', path: '/api/uploads/:id', middleware: [optionalAuth || requireAuth], controller: uploadsController.get },
   ];
 }

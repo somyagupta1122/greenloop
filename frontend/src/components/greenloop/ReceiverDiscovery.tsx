@@ -631,7 +631,7 @@ export default function ReceiverDiscovery({ dataset }: { dataset: GreenLoopDatas
                       state={{ from: location.pathname }}
                       className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[#315f3d] px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#274d32]"
                     >
-                      Offer Material →
+                      Add Material →
                     </Link>
                   ) : targetedMaterial ? (
                     (targetedMaterialLedger?.availableT ?? 0) > 0 ? (

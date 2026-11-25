@@ -13,7 +13,7 @@ export function createSecurityMiddleware({ allowedOrigins }) {
           webhookPath === '/api/monetization/mock/webhook' ||
           webhookPath.startsWith('/api/payments/session/') ||
           webhookPath.startsWith('/api/driver/') ||
-          webhookPath.startsWith('/api/whatsapp/');
+          webhookPath.startsWith('/api/whatsapp');
         if (!providerWebhook) requireThat(req.headers['x-greenloop-client'] === 'web', 'Missing request verification header.', 403);
         if (req.headers.origin) requireThat(allowedOrigins.has(req.headers.origin), 'Origin is not allowed.', 403);
         if (!providerWebhook) {

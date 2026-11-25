@@ -13,6 +13,7 @@ interface ActivityItem {
   label: string;
   time: string;
   href: string;
+  actionLabel?: string;
   tone: "confirmed" | "hold" | "rejected" | "neutral";
   icon: "offer" | "material" | "project" | "delivery" | "activity";
 }
@@ -30,16 +31,27 @@ export default function NotificationDropdown() {
   const items: ActivityItem[] = [...dataset.events].reverse().map((event) => {
     const [firstId = "", secondId = ""] = event.subjectIds;
     const activeReceiver = user?.activeWorkspace === "receiver";
-    const href = event.kind.startsWith("negotiation.")
+    const structuredOffer = dataset.offers?.find((offer) => offer.id === firstId)?.negotiationMode === "structured";
+    const materialRequestCreated = event.kind === "material_request.created";
+    const materialRequestPassportShared = event.kind === "material_request.passport_shared";
+    const href = materialRequestCreated
+      ? activeReceiver
+        ? `/app/receiver/overview`
+        : `/app/materials/new?respondTo=${encodeURIComponent(firstId)}`
+      : materialRequestPassportShared
+        ? activeReceiver
+          ? `/app/receiver/overview?passport=${encodeURIComponent(secondId)}`
+          : `/app/materials/${encodeURIComponent(secondId)}`
+        : event.kind.startsWith("negotiation.") || structuredOffer
       ? `/app/negotiations/${encodeURIComponent(firstId)}`
       : event.kind.startsWith("demand.")
-      ? activeReceiver ? `/app/receiver/demand?demand=${encodeURIComponent(firstId)}` : `/app/market-demand?demand=${encodeURIComponent(firstId)}`
+      ? activeReceiver ? `/app/receiver/overview` : `/app/explore`
       : event.kind.startsWith("offer.")
-        ? activeReceiver ? `/app/receiver/demand?demand=${encodeURIComponent(secondId)}` : `/app/market-demand?demand=${encodeURIComponent(secondId)}`
+        ? `/app/negotiations`
         : event.kind.startsWith("allocation.")
-          ? activeReceiver ? "/app/receiver/incoming-requests" : "/app/bookings"
+          ? activeReceiver ? "/app/receiver/overview" : "/app/bookings-deliveries"
           : event.kind.includes("capacity")
-            ? activeReceiver ? "/app/receiver/demand?capacity=1" : "/app/bookings"
+            ? activeReceiver ? "/app/receiver/overview" : "/app/bookings-deliveries"
             : event.kind.startsWith("request.")
               ? "/app/bookings"
               : event.kind.startsWith("load.")
@@ -57,9 +69,18 @@ export default function NotificationDropdown() {
       id: event.id,
       actor: event.actor.name,
       message: event.summary,
-      label: event.kind.split(".").map((part) => part[0]?.toUpperCase() + part.slice(1)).join(" · "),
+      label: materialRequestCreated
+        ? "New Material Request"
+        : materialRequestPassportShared
+          ? "Material Passport Shared"
+          : event.kind.split(".").map((part) => part[0]?.toUpperCase() + part.slice(1)).join(" · "),
       time: formatStamp(event.at),
       href,
+      actionLabel: materialRequestCreated && !activeReceiver
+        ? "View Request"
+        : materialRequestPassportShared && activeReceiver
+          ? "View Material Passport"
+          : undefined,
       tone: event.kind.includes("hold") ? "hold" : event.kind.includes("reject") || event.kind.includes("cancel") ? "rejected" : event.kind.includes("confirm") || event.kind.includes("verified") ? "confirmed" : "neutral",
       icon: event.kind.startsWith("offer.")
         ? "offer"
@@ -193,9 +214,15 @@ export default function NotificationDropdown() {
                     <span className="ledger-numeral">{item.time}</span>
                   </span>
                 </span>
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-white/65 text-[#1c5439] transition group-hover:translate-x-0.5 group-hover:bg-white dark:bg-black/10 dark:text-[#d6ebd8]" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-3.5"><path d="m9 18 6-6-6-6" /></svg>
-                </span>
+                {item.actionLabel ? (
+                  <span className="shrink-0 rounded-full bg-[#d6efdc] px-2.5 py-1 text-[9px] font-bold text-[#17643d] dark:bg-emerald-900/60 dark:text-emerald-200">
+                    {item.actionLabel}
+                  </span>
+                ) : (
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-white/65 text-[#1c5439] transition group-hover:translate-x-0.5 group-hover:bg-white dark:bg-black/10 dark:text-[#d6ebd8]" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-3.5"><path d="m9 18 6-6-6-6" /></svg>
+                  </span>
+                )}
               </DropdownItem>
             </li>
           ))}

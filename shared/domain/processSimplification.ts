@@ -9,10 +9,10 @@
  *   - Auto-generates 2 dynamic chip questions
  *   - 1-click publish in under 10 seconds
  * 
- * STAGE 2: Single-Screen Chat Deal (The "Deal Bar" · 1-Tap Agreement & Auto-Escrow)
+ * STAGE 2: Single-Screen Chat Deal (The "Deal Bar" · 1-Tap Agreement)
  *   - Embedded live deal card in chat
  *   - 1-tap "⚡ ACCEPT & LOCK DEAL"
- *   - Auto-locks escrow, generates HSN invoice & driver pickup token without modals
+ *   - Confirms deal terms; payment and dispatch follow the order lifecycle
  * 
  * STAGE 3: 1-Snap Weighbridge Delivery (OCR Auto-Verifies & Auto-Settles)
  *   - 1 photo snap of printed Dharam Kanta slip
@@ -50,10 +50,6 @@ export interface DealBarTerms {
   deliveryMode: 'ex_site' | 'transporter';
   deliveryModeLabel: string;
   hsnCode: string;
-  escrowDepositRupees: number;
-  escrowWeighbridgeStageRupees: number; // 30%
-  escrowTippingStageRupees: number; // 70%
-  driverPickupToken: string;
   isLocked: boolean;
 }
 
@@ -183,7 +179,6 @@ export function calculateDealTerms(params: {
   quantityT: number;
   isBuyerPickup?: boolean;
   materialType?: string;
-  bookingId?: string;
 }): DealBarTerms {
   const price = Math.max(1, Math.round(Number(params.pricePerT) || 42000));
   const qty = Math.max(0.1, Number(params.quantityT) || 10);
@@ -195,13 +190,6 @@ export function calculateDealTerms(params: {
   const isSteel = (params.materialType || '').toLowerCase() === 'steel';
   const hsnCode = isSteel ? '7204' : '6810';
 
-  // 2-Stage Escrow Split: 30% weighbridge gate entry + 70% tipping quality inspection
-  const escrowWeighbridgeStageRupees = Math.round(totalOrderValue * 0.3);
-  const escrowTippingStageRupees = totalOrderValue - escrowWeighbridgeStageRupees;
-
-  const id = params.bookingId || `BK-${Math.floor(1000 + Math.random() * 9000)}`;
-  const driverPickupToken = `DRV-PICKUP-${id.replace(/[^a-zA-Z0-9]/g, '')}`;
-
   return {
     agreedPricePerT: price,
     quantityT: qty,
@@ -209,10 +197,6 @@ export function calculateDealTerms(params: {
     deliveryMode,
     deliveryModeLabel,
     hsnCode,
-    escrowDepositRupees: totalOrderValue,
-    escrowWeighbridgeStageRupees,
-    escrowTippingStageRupees,
-    driverPickupToken,
     isLocked: false,
   };
 }

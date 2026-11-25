@@ -19,6 +19,7 @@ export default function SearchFilterBar({
   resultLabel,
   actions,
   className,
+  hideSearch = false,
 }: {
   searchValue: string;
   onSearchChange: (value: string) => void;
@@ -32,23 +33,26 @@ export default function SearchFilterBar({
   /** Right-aligned controls after Filters (e.g. sort select, view toggle). */
   actions?: ReactNode;
   className?: string;
+  hideSearch?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
   return (
     <div className={cn("mb-4", className)}>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-0 flex-1 sm:max-w-[300px]">
-          <span className="sr-only">{searchLabel}</span>
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-steel-400"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></svg>
-          <input
-            type="search"
-            value={searchValue}
-            onChange={event => onSearchChange(event.target.value)}
-            placeholder={searchPlaceholder}
-            className="h-11 w-full rounded-control border border-steel-300 bg-white ps-9 pe-3 text-sm text-ink-900 outline-none transition focus:border-loop-500 focus:ring-2 focus:ring-loop-500/15 dark:border-steel-700 dark:bg-[#17251d] dark:text-white"
-          />
-        </label>
+        {!hideSearch && (
+          <label className="relative min-w-0 flex-1 sm:max-w-[300px]">
+            <span className="sr-only">{searchLabel}</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-steel-400"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></svg>
+            <input
+              type="search"
+              value={searchValue}
+              onChange={event => onSearchChange(event.target.value)}
+              placeholder={searchPlaceholder}
+              className="h-11 w-full rounded-control border border-steel-300 bg-white ps-9 pe-3 text-sm text-ink-900 outline-none transition focus:border-loop-500 focus:ring-2 focus:ring-loop-500/15 dark:border-steel-700 dark:bg-[#17251d] dark:text-white"
+            />
+          </label>
+        )}
         <button
           type="button"
           aria-expanded={open}

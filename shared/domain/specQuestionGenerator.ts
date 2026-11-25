@@ -22,6 +22,23 @@ export interface SpecQuestion {
   explanation?: string;
 }
 
+export interface DynamicSpecQuestionOption {
+  label: string;
+  value: string;
+  isOther?: boolean;
+}
+
+export interface DynamicSpecQuestion {
+  id: string;
+  stepCategory: string;
+  stepCategoryLabel: string;
+  title: string;
+  subtitle: string;
+  options: DynamicSpecQuestionOption[];
+  allowSkip: boolean;
+  helpText: string;
+}
+
 /**
  * Generate dynamic spec questions based on material name and OCR extracted keywords.
  *
@@ -30,60 +47,56 @@ export interface SpecQuestion {
  * - Each question includes an "Other / Enter manually" option and an "I don't know" option.
  * - If no pattern matches, returns a generic fallback set of two questions.
  */
-export function generateDynamicSpecQuestions(materialName: string, ocrTexts: string[]): any[] {
-  const lowerName = (materialName || "").toLowerCase();
-  const clues = [...ocrTexts, lowerName].join(" ").toLowerCase();
+export function generateDynamicSpecQuestions(
+  materialName: string,
+  ocrTexts: string[] = [],
+): DynamicSpecQuestion[] {
+  const normalizedName = String(materialName || "").toLowerCase();
+  const normalizedOcr = (Array.isArray(ocrTexts) ? ocrTexts : [])
+    .filter((text): text is string => typeof text === "string")
+    .join(" ")
+    .toLowerCase();
 
-  // Find first matching pattern
-  const match = MATERIAL_PATTERNS.find((p) =>
-    p.keywords.some((kw) => clues.includes(kw.toLowerCase()))
-  );
+  const bestMatch = (text: string, includeOcrKeywords: boolean) => {
+    let bestPattern: MaterialPattern | undefined;
+    let bestScore = 0;
+    for (const pattern of MATERIAL_PATTERNS) {
+      const keywords = includeOcrKeywords
+        ? [...pattern.keywords, ...(pattern.ocrKeywords || [])]
+        : pattern.keywords;
+      const score = keywords.reduce(
+        (total, keyword) => total + (text.includes(keyword.toLowerCase()) ? keyword.length : 0),
+        0,
+      );
+      if (score > bestScore) {
+        bestPattern = pattern;
+        bestScore = score;
+      }
+    }
+    return bestPattern;
+  };
 
-  const baseQuestions = match ? match.questions : [];
-
-  // Convert SpecQuestion to DynamicQuestion shape used by frontend
-  const toDynamic = (sq: any) => {
-    const opts = [...sq.options];
-    // Ensure "Other" and "I don't know" options exist
-    if (!opts.includes("Other / Enter manually")) opts.push("Other / Enter manually");
-    if (!opts.includes("I don't know")) opts.push("I don't know");
+  const match = bestMatch(normalizedName, false) || bestMatch(normalizedOcr, true);
+  const baseQuestions = match?.questions || generateGenericSpecQuestions(`${materialName} ${normalizedOcr}`);
+  const toDynamic = (question: SpecQuestion): DynamicSpecQuestion => {
+    const options = [...new Set([...question.options, "Other / Enter manually", "I don't know"])];
     return {
-      id: sq.id,
+      id: question.id,
       stepCategory: "specs",
       stepCategoryLabel: "Material Specifications",
-      title: sq.label,
-      subtitle: sq.explanation || "",
-      options: opts.map((o) => ({ label: o, value: o, isOther: o === "Other / Enter manually" })),
+      title: question.label,
+      subtitle: question.explanation || "",
+      options: options.map((option) => ({
+        label: option,
+        value: option,
+        ...(option === "Other / Enter manually" ? { isOther: true } : {}),
+      })),
       allowSkip: true,
       helpText: "Select an option or provide a custom value.",
     };
   };
 
-  const dynamic = (baseQuestions.length ? baseQuestions : []).slice(0, 4).map(toDynamic);
-
-  // Fallback generic questions if none matched
-  if (dynamic.length === 0) {
-    return [
-      {
-        id: "material_condition",
-        stepCategory: "condition",
-        stepCategoryLabel: "Condition",
-        title: "What is the material condition?",
-        subtitle: "",
-        options: [
-          { label: "Excellent", value: "Excellent" },
-          { label: "Good", value: "Good" },
-          { label: "Fair", value: "Fair" },
-          { label: "Poor", value: "Poor" },
-          { label: "Other / Enter manually", value: "Other / Enter manually", isOther: true },
-          { label: "I don't know", value: "I don't know" },
-        ],
-        allowSkip: true,
-        helpText: "Select the best description.",
-      },
-    ];
-  }
-  return dynamic;
+  return baseQuestions.slice(0, 4).map(toDynamic);
 }
 
 
@@ -106,6 +119,7 @@ export interface SelectedSpecs {
  */
 interface MaterialPattern {
   keywords: string[];
+  ocrKeywords?: string[];
   category: string;
   questions: SpecQuestion[];
 }
@@ -114,6 +128,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   // 1. TMT Rebar, Structural Steel, Beams & Rods
   {
     keywords: ['rebar', 'tmt', 'steel rod', 'steel bar', 'sariya', 'iron rod', 'reinforcement'],
+    ocrKeywords: ['is 1786', 'fe 500', 'fe 500d', '500d'],
     category: 'Structural Steel & Rebar',
     questions: [
       {
@@ -133,7 +148,8 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
     ],
   },
   {
-    keywords: ['girder', 'i-beam', 'h-beam', 'channel', 'angle', 'joist', 'structural beam', 'heavy steel'],
+    keywords: ['structural steel', 'steel beam', 'steel girder', 'i-beam', 'h-beam', 'steel channel', 'steel angle', 'heavy steel'],
+    ocrKeywords: ['ismb', 'ismc', 'isa ', 'is 2062', 'e250', 'e350'],
     category: 'Structural Heavy Sections',
     questions: [
       {
@@ -152,9 +168,33 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
     ],
   },
 
+  // 1B. MEP & Building Systems
+  {
+    keywords: ['mep', 'chiller', 'generator', 'dg set', 'transformer', 'pump', 'motor', 'ahu', 'hvac', 'switchgear'],
+    ocrKeywords: ['tr', 'kva', 'kw', 'hp', 'volts', 'carrier', 'blue star', 'cummins', 'kirloskar'],
+    category: 'MEP & Building Systems',
+    questions: [
+      {
+        id: 'equipment_type',
+        label: 'Equipment Category',
+        options: ['Water-Cooled Chiller', 'Air-Cooled Chiller', 'Diesel Generator (DG Set)', 'Distribution Transformer', 'Centrifugal Pump', 'Air Handling Unit (AHU)'],
+        defaultOption: 'Water-Cooled Chiller',
+        explanation: 'Primary mechanical or electrical system classification.',
+      },
+      {
+        id: 'operating_capacity',
+        label: 'Capacity & Operating Status',
+        options: ['Operational (Tested prior to removal)', 'Requires Minor Servicing', 'High Capacity (>100 TR / >250 kVA)', 'Compact Commercial (<50 TR / <100 kVA)'],
+        defaultOption: 'Operational (Tested prior to removal)',
+        explanation: 'Operational verification and capacity sizing from equipment nameplate.',
+      },
+    ],
+  },
+
   // 2. Solar PV Modules, Inverters & Renewables
   {
     keywords: ['solar', 'pv panel', 'solar module', 'photovoltaic', 'solar plate'],
+    ocrKeywords: ['mono perc', 'polycrystalline', 'watt', 'wp '],
     category: 'Solar & Renewable Energy',
     questions: [
       {
@@ -175,6 +215,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   },
   {
     keywords: ['inverter', 'solar inverter', 'grid tie', 'hybrid inverter'],
+    ocrKeywords: ['mppt', 'kva', 'grid tie'],
     category: 'Power Electronics',
     questions: [
       {
@@ -195,6 +236,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   // 3. Copper, Aluminum, Cables & Electrical
   {
     keywords: ['copper', 'copper wire', 'copper scrap', 'tamba', 'busbar'],
+    ocrKeywords: ['berry', 'birch', 'candy', 'copper'],
     category: 'Non-Ferrous Metals (Copper)',
     questions: [
       {
@@ -214,6 +256,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   },
   {
     keywords: ['cable', 'wire', 'aluminum cable', 'armored cable', 'ht cable'],
+    ocrKeywords: ['xlpe', 'sq mm', 'core cable'],
     category: 'Electrical Cabling',
     questions: [
       {
@@ -232,6 +275,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   },
   {
     keywords: ['aluminum', 'aluminium', 'aluminium section', 'al scrap'],
+    ocrKeywords: ['6063', '6061', 'aluminium'],
     category: 'Non-Ferrous Metals (Aluminum)',
     questions: [
       {
@@ -252,6 +296,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   // 4. Doors, Windows, Timber & Architectural Salvage
   {
     keywords: ['door', 'teak door', 'wooden door', 'sagwan', 'flush door', 'panel door'],
+    ocrKeywords: ['teak', 'door', 'timber'],
     category: 'Doors & Architectural Woodwork',
     questions: [
       {
@@ -272,6 +317,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   },
   {
     keywords: ['upvc', 'upvc window', 'sliding window', 'casement window', 'fenestration'],
+    ocrKeywords: ['upvc', 'dgu', 'toughened glass'],
     category: 'UPVC & Fenestration',
     questions: [
       {
@@ -290,6 +336,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   },
   {
     keywords: ['timber', 'wood', 'plank', 'sleeper', 'sal wood', 'hardwood'],
+    ocrKeywords: ['teak', 'sal wood', 'timber'],
     category: 'Reclaimed Timber',
     questions: [
       {
@@ -310,6 +357,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   // 5. Concrete, Aggregates, Bricks & Masonry
   {
     keywords: ['concrete', 'rubble', 'rca', 'recycled aggregate', 'debris'],
+    ocrKeywords: ['is 383', 'aggregate', 'concrete'],
     category: 'Crushed Concrete & Aggregates',
     questions: [
       {
@@ -329,6 +377,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   },
   {
     keywords: ['brick', 'bricks', 'eent', 'red brick', 'fly ash'],
+    ocrKeywords: ['fly ash', 'aac', 'brick'],
     category: 'Masonry Bricks & Blocks',
     questions: [
       {
@@ -349,6 +398,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   // 6. Pipes, Plumbing, Valves & Sanitary
   {
     keywords: ['pipe', 'gi pipe', 'pvc pipe', 'ms pipe', 'plumbing', 'drainage'],
+    ocrKeywords: ['nb ', 'nominal bore', 'class b', 'class c'],
     category: 'Piping & Fluid Conveyance',
     questions: [
       {
@@ -369,6 +419,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   // 7. Glass, Facades & Glazing
   {
     keywords: ['glass', 'facade', 'mirror', 'tempered glass', 'toughened glass'],
+    ocrKeywords: ['toughened', 'tempered', 'laminated'],
     category: 'Architectural Glazing',
     questions: [
       {
@@ -389,6 +440,7 @@ const MATERIAL_PATTERNS: MaterialPattern[] = [
   // 8. Marble, Granite & Stone Slabs
   {
     keywords: ['granite', 'marble', 'stone', 'kota stone', 'slab', 'tiles'],
+    ocrKeywords: ['kota', 'granite', 'marble'],
     category: 'Natural Stone & Flooring',
     questions: [
       {
@@ -514,4 +566,3 @@ export function formatSelectedSpecsBadges(
       };
     });
 }
-

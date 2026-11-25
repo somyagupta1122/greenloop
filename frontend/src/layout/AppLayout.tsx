@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { SidebarProvider } from "@/context/SidebarContext";
 import { useSidebar } from "@/context/SidebarContext.helpers";
 import { cn } from "@/utils";
@@ -6,32 +7,41 @@ import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import Backdrop from "./Backdrop";
 import FloatingAssistant from "./FloatingAssistant";
+import CartDrawer from "@/components/greenloop/CartDrawer";
 import { OfflineStatusBanner } from "@/components/greenloop/OfflineStatusBanner";
 
 const LayoutContent: React.FC = () => {
   const { isExpanded, isHovered, isMobileOpen } = useSidebar();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("greenloop:dataset-refresh"));
+  }, [pathname]);
   const isWorkspaceHome = pathname === "/app/explore" || pathname === "/app/receiver/overview";
   const isInventory = pathname === "/app/materials";
   const isActiveDemand = pathname === "/app/market-demand";
   const isReceiverDemand = pathname === "/app/receiver/demand";
+  const isDemandDetails = isReceiverDemand && search.includes("demand=");
   const isProviderDirectory = pathname === "/app/receiver/providers";
   const isMyOrders = pathname === "/app/bookings-deliveries" || pathname.startsWith("/app/orders");
   const isReceiverVerification = pathname === "/app/receiver/verification";
   const isVerification = pathname === "/app/verification";
   const isAssistant = pathname.includes("/assistant");
+  const isNewMaterial = pathname.startsWith("/app/materials/new") || pathname.includes("/materials/new");
 
   const hasOverlayHeader =
-    isWorkspaceHome ||
-    isInventory ||
-    isActiveDemand ||
-    isReceiverDemand ||
-    isProviderDirectory ||
-    isMyOrders ||
-    isReceiverVerification ||
-    isVerification;
+    !isDemandDetails &&
+    (isWorkspaceHome ||
+      isInventory ||
+      isActiveDemand ||
+      isReceiverDemand ||
+      isProviderDirectory ||
+      isMyOrders ||
+      isReceiverVerification ||
+      isVerification ||
+      isNewMaterial);
 
-  const isFullBleedPage = hasOverlayHeader || isAssistant;
+  const isFullBleedPage = hasOverlayHeader || isAssistant || isDemandDetails;
 
   return (
     <div className="relative min-h-screen bg-[#f6f5f0] text-[#26342b] transition-colors duration-300 dark:bg-[#101913] dark:text-[#f2f3ef] xl:flex">
@@ -61,6 +71,7 @@ const LayoutContent: React.FC = () => {
       </div>
       </div>
       <FloatingAssistant />
+      <CartDrawer />
     </div>
   );
 };

@@ -8,8 +8,9 @@ import {
   type DynamicMarketPricingResult,
   type MaterialAnalysisResult,
 } from "@shared/domain/materialPassportEngine";
+import { getMaterialSchema } from "@shared/domain/materialTaxonomy";
 import type { MaterialPassport, Evidence, GeoPoint } from "@shared/domain/types";
-import { uploadFile } from "@/lib/api";
+import { uploadFile, api } from "@/lib/api";
 import { fileToDataUrl } from "@/utils/offlineSync";
 import { useNavigate } from "react-router";
 
@@ -56,24 +57,11 @@ export default function MaterialPassportChatbot({
     return p?.geo || { lat: 28.7041, lng: 77.1025 };
   });
 
-  const [photos, setPhotos] = useState<Evidence[]>([
-    {
-      kind: "site-photo",
-      label: "Steel I-Beams Stockpile",
-      ref: "/images/site/steel-beams.jpg",
-      recordedAt: new Date().toISOString(),
-    },
-  ]);
+  const [photos, setPhotos] = useState<Evidence[]>([]);
 
-  const [answers, setAnswers] = useState<Record<string, string>>({
-    section_type: "I-Beam",
-    section_dimensions: "ISMB 300 x 140",
-    steel_grade: "IS 2062 Grade E250",
-    section_length: "6.0m - 12.0m",
-    material_condition: "Good (clean, reusable)",
-  });
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [quantityT] = useState<number>(10);
-  const [unit] = useState<string>("tonnes");
+  const [unit, setUnit] = useState<string>("tonnes");
   const [availableFrom] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [pricingAdvice, setPricingAdvice] = useState<DynamicMarketPricingResult | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
@@ -100,6 +88,9 @@ export default function MaterialPassportChatbot({
   // Step 1: User selects material category
   const handleSelectMaterial = (catKey: string, catTitle: string) => {
     setSelectedCategory(catKey);
+    const schema = getMaterialSchema(catKey);
+    setUnit(schema.defaultUnit);
+    setAnswers({});
     const userMsg: ChatMessage = {
       id: `usr-${Date.now()}`,
       sender: "user",
@@ -317,16 +308,19 @@ export default function MaterialPassportChatbot({
     setIsProcessing(true);
     try {
       const isQuick = publishMode === "quick";
+      const schema = getMaterialSchema(selectedCategory);
+      const chosenSection = answers.section_type || answers.timberProfile || answers.glassType || answers.equipmentType || answers.aggregateFraction || answers.brickType || schema.subtypes[0] || "Standard";
+
       const record = buildPassportRecord({
         projectId: selectedProjectId,
         materialType: selectedCategory,
-        name: selectedCategory === "steel" ? "Structural Steel" : selectedCategory,
+        name: schema.title,
         quantityT,
         condition: "good",
         grade: "A",
-        sectionType: answers.section_type || "I-Beam",
-        dimensions: answers.section_dimensions || "ISMB 300 x 140",
-        pricePerT: pricingAdvice?.suggestedAskingPricePerT ?? 42500,
+        sectionType: chosenSection,
+        dimensions: answers.dimensions || "Standard Profile",
+        pricePerT: pricingAdvice?.suggestedAskingPricePerT ?? (isQuick ? 42000 : 0),
         availableFrom,
         evidence: photos,
         geo,
@@ -334,17 +328,26 @@ export default function MaterialPassportChatbot({
         isQuickPublished: isQuick,
         listingStatus: "published",
         specifications: {
-          "Material type": selectedCategory === "steel" ? "Structural Steel" : selectedCategory,
-          "Section type": answers.section_type || "I-Beam",
-          "Grade": answers.steel_grade || "IS 2062 Grade E250",
-          "Dimensions": answers.section_dimensions || "ISMB 300 x 140",
-          "Length": answers.section_length || "6.0m - 12.0m",
-          "Chemical grade": "Not specified",
+          "Material category": schema.title,
+          "Section / Profile": chosenSection,
+          ...answers,
         },
-        specificationBadges: [answers.section_type || "I-Beam", "IS 2062 E250", "Good (clean, reusable)"],
+        specificationBadges: [schema.title, chosenSection, "Good (clean, reusable)"],
       });
 
-      const passport = await addMaterialAction(record);
+      let passport: MaterialPassport;
+      try {
+        const res = await api<{ passport: MaterialPassport }>("/passport", "POST", {
+          passport: record,
+          providerAnswers: answers,
+          photos: photos.map((p) => ({ ref: p.ref })),
+          documents: [],
+        });
+        passport = res.passport;
+      } catch {
+        passport = (await addMaterialAction(record)) as MaterialPassport;
+      }
+
       if (passport && typeof passport === "object" && "id" in passport) {
         if (onPassportCreated) onPassportCreated(passport as MaterialPassport);
 

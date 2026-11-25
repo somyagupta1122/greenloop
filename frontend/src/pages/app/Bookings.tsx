@@ -134,7 +134,6 @@ export default function Bookings() {
                       <div className="mt-1.5 leading-5 text-[#778078] dark:text-gray-400">
                         <p className="font-semibold text-[#405b46] dark:text-gray-200">{contact.name} · {contact.organization}</p>
                         <a className="block underline underline-offset-2" href={`mailto:${contact.email}`}>{contact.email}</a>
-                        {contact.phone && <a className="block underline underline-offset-2" href={`tel:${contact.phone}`}>{contact.phone}</a>}
                       </div>
                     </details>}
                     <details className="mt-2 text-xs text-[#526b58] dark:text-[#b6cfbd]">

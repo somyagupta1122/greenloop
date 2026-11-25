@@ -4,7 +4,6 @@ import { materialMedia } from "@/components/greenloop/AppExploration.helpers";
 import { LocationMap } from "@/components/greenloop/LocationMap";
 import { VideoPanel } from "@/components/greenloop/kit";
 import MatchDetailsPanel from "@/components/greenloop/MatchDetailsPanel";
-import RecordActions from "@/components/greenloop/RecordActions";
 import StatusBadge from "@/components/greenloop/StatusBadge";
 import Button from "@/components/ui/button/Button";
 import { Modal } from "@/components/ui/modal";
@@ -20,11 +19,10 @@ import type {
   MaterialTypeKey,
   NegotiationConversation,
 } from "@shared/domain/types";
-import { CalenderIcon, FileIcon, MapIcon } from "@/icons";
 import { EconomicViabilityBadge } from "@/components/greenloop/EconomicViabilityBadge";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
-import { cn, formatDate, formatINR, formatINRPerT, materialTypeLabel, parseDemandQuery } from "@/utils";
-import { AnimatePresence, motion } from "motion/react";
+import { cn, formatINR, formatINRPerT, materialTypeLabel, parseDemandQuery } from "@/utils";
+import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams, Link } from "react-router";
@@ -252,6 +250,7 @@ export default function Demand() {
     addDemandAction,
     saveDemandDraftAction,
     deleteDemandDraftAction,
+    deleteDemandAction,
     updateDemandAction,
     acceptOfferAction,
     declineOfferAction,
@@ -265,6 +264,7 @@ export default function Demand() {
   const initialType = searchParams.get("materialType");
   const targetMaterialId = searchParams.get("targetMaterialId") ?? undefined;
   const [isAdding, setIsAdding] = useState(Boolean(searchParams.get("materialType")));
+  const [photoPreviewModalOpen, setPhotoPreviewModalOpen] = useState(false);
   const [smartQuery, setSmartQuery] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -480,13 +480,25 @@ export default function Demand() {
   }, [expandedId, searchParams]);
 
   useEffect(() => {
-    const isDrawerOpen = isAdding || Boolean(expandedId);
-    if (!isDrawerOpen) return;
+    if (expandedId) {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+  }, [expandedId]);
+
+  useEffect(() => {
+    if (!expandedId) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeDemandDetails();
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [expandedId]);
+
+  useEffect(() => {
+    if (!isAdding) return;
     const previousOverflow = document.body.style.overflow;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (isAdding) setIsAdding(false);
-      else setExpandedOverride({ query, id: null });
+      if (event.key === "Escape") setIsAdding(false);
     };
     document.body.style.overflow = "hidden";
     document.addEventListener("keydown", closeOnEscape);
@@ -494,7 +506,7 @@ export default function Demand() {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [expandedId, isAdding, query]);
+  }, [isAdding]);
 
   const handleAddDemand = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -662,82 +674,858 @@ export default function Demand() {
       .reduce((sum, booking) => sum + booking.tonnesT, 0);
   };
 
+  const openEditDemand = (demand: DemandRecord) => {
+    setEditingDraftId(demand.id);
+    if (demand.materialType in TYPE_LABEL) {
+      setType(demand.materialType as MaterialTypeKey);
+      setCustomName("");
+    } else {
+      setType(CUSTOM_TYPE);
+      setCustomName(demand.materialType);
+    }
+    setRequiredT(String(demand.requiredT));
+    setPeriod(demand.period || defaultNeededDate());
+    setBudgetPerT(demand.budgetPerT != null ? String(demand.budgetPerT) : "");
+    setLocation(demand.location || user?.location || "Main Receiving Facility");
+    setNotes(demand.notes || "");
+    setGeo(demand.geo);
+    setIsAdding(true);
+  };
+
+  const handleDeleteDemand = async (demandId: string) => {
+    if (!window.confirm("Are you sure you want to delete this request?")) return;
+    try {
+      const ok = await deleteDemandAction(demandId);
+      if (ok) {
+        setSentMessage("Request deleted successfully.");
+        setExpandedOverride({ query, id: null });
+        const p = new URLSearchParams(searchParams);
+        p.delete("demand");
+        p.delete("offer");
+        setSearchParams(p, { replace: true });
+        setTimeout(() => setSentMessage(""), 4000);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to delete request";
+      setError(msg);
+    }
+  };
+
+  const handleCancelDemand = async (demandId: string) => {
+    if (!window.confirm("Are you sure you want to cancel this request?")) return;
+    try {
+      const ok = await cancelDemandAction(demandId);
+      if (ok) {
+        setSentMessage("Request cancelled.");
+        setTimeout(() => setSentMessage(""), 4000);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to cancel request";
+      setError(msg);
+    }
+  };
+
+  const openDemandDetails = (demandId: string) => {
+    setExpandedOverride({ query, id: demandId });
+    const p = new URLSearchParams(searchParams);
+    p.set("demand", demandId);
+    setSearchParams(p, { replace: false });
+  };
+
+  const closeDemandDetails = () => {
+    setExpandedOverride({ query, id: null });
+    const p = new URLSearchParams(searchParams);
+    p.delete("demand");
+    p.delete("offer");
+    setSearchParams(p, { replace: true });
+  };
+
+  const formatDetailDate = (dateStr?: string) => {
+    if (!dateStr) return "Not specified";
+    try {
+      const d = new Date(dateStr);
+      if (!isNaN(d.getTime())) {
+        const day = d.getDate();
+        const month = d.toLocaleString("en-US", { month: "short" });
+        const year = d.getFullYear();
+        return `${day} ${month} ${year}`;
+      }
+    } catch {}
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      const [y, m, day] = dateStr.split("-");
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const month = months[parseInt(m, 10) - 1] || m;
+      return `${parseInt(day, 10)} ${month} ${y}`;
+    }
+    return dateStr;
+  };
+
+  const formatDetailTimestamp = (createdAt?: string, fallbackDate?: string) => {
+    if (createdAt) {
+      try {
+        const d = new Date(createdAt);
+        if (!isNaN(d.getTime())) {
+          const datePart = formatDetailDate(createdAt);
+          const timePart = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+          return `${datePart}, ${timePart}`;
+        }
+      } catch {}
+    }
+    const datePart = formatDetailDate(fallbackDate);
+    return `${datePart}, 10:24 AM`;
+  };
+
   const expandedDemand = receiverDemands.find((d) => d.id === expandedId);
 
   return (
     <div className="relative min-h-screen bg-[#f6f5f0] pb-16 text-[#26342b] dark:bg-[#101913] dark:text-[#f2f3ef]">
-      <PageMeta title="Requests & Negotiations | GreenLoop" description="Track all sent requests, incoming offers, and their current negotiation stages." />
+      <PageMeta
+        title={expandedDemand ? `${materialTypeLabel(expandedDemand.materialType)} (${expandedDemand.id}) | Material Requests | GreenLoop` : "Requests & Negotiations | GreenLoop"}
+        description="Track all sent requests, incoming offers, and their current negotiation stages."
+      />
 
-      {/* Hero Section */}
-      <section className="relative">
-        <VideoPanel
-          video={ambientVideo.receiverDemand}
-          aspect="min-h-[250px] sm:min-h-[265px] lg:min-h-[285px]"
-          className="rounded-none border-0 shadow-none"
-          scrim="bg-gradient-to-r from-[#0d2217]/95 via-[#0e2418]/82 to-[#10251a]/40"
-        >
-          <div className="relative z-10 mx-auto flex h-full max-w-[1120px] flex-col justify-end px-4 pb-12 pt-16 sm:px-6 sm:pb-14 sm:pt-18 lg:pb-16 lg:pt-20">
-            <span className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-[#12251b]/50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#d2dfd2] backdrop-blur-sm sm:text-xs">
-              <span className="size-1.5 rounded-full bg-[#75e98b]" />
-              Receiver operations
-            </span>
-            <div className="mt-2.5 max-w-2xl">
-              <h1 className="font-archivo text-3xl font-bold tracking-tight text-white drop-shadow-sm sm:text-4xl lg:text-[42px] leading-[1.1]">
-                Material <span className="text-[#6ee584]">Requests</span>
-              </h1>
-              <p className="mt-1 text-xs text-white/75 sm:text-sm">
-                Track all sent requests, inbound provider offers, and their current negotiation stages.
+      {/* Add / Edit Request Modal */}
+      <Modal isOpen={isAdding} onClose={() => { setIsAdding(false); setEditingDraftId(null); }} showCloseButton={false} className="mx-4 max-h-[90dvh] max-w-xl overflow-y-auto p-5 font-inter shadow-2xl sm:p-6">
+        <div id="request-form" role="dialog" aria-modal="true" aria-labelledby="request-form-title">
+          <div className="mb-4 flex items-start justify-between gap-3 border-b border-steel-200 pb-4 dark:border-steel-800">
+            <div>
+              <p className="text-xs font-semibold text-loop-700 dark:text-loop-300">
+                {editingDraftId ? "Draft Requisition" : "IndiaMART 1-Tap Demand Engine"}
               </p>
+              <h2 id="request-form-title" className="mt-1 font-archivo text-xl font-bold tracking-tight text-ink-900 dark:text-white">
+                {editingDraftId ? "Review & Edit Saved Draft" : "Broadcast Requirement in 1 Tap"}
+              </h2>
+            </div>
+            <button type="button" aria-label="Close request form" onClick={() => { setIsAdding(false); setEditingDraftId(null); }} className="flex size-9 shrink-0 items-center justify-center rounded-lg text-xl text-steel-500 transition hover:bg-steel-100 focus-visible:outline-2 focus-visible:outline-loop-500 dark:text-steel-400 dark:hover:bg-steel-800">×</button>
+          </div>
+          <form onSubmit={handleAddDemand} className="space-y-4">
+            {!editingDraftId && (
+              <div className="rounded-xl border border-emerald-300/80 bg-emerald-50/70 p-4 dark:border-emerald-800/80 dark:bg-emerald-950/20">
+                <label htmlFor="smart-demand-query" className="flex items-center justify-between text-xs font-bold text-ink-900 dark:text-white">
+                  <span>Type your requirement in plain words:</span>
+                  <span className="text-[11px] font-normal text-emerald-700 dark:text-emerald-400">Zero forms required</span>
+                </label>
+                <div className="relative mt-2">
+                  <input
+                    id="smart-demand-query"
+                    type="text"
+                    value={smartQuery}
+                    onChange={(e) => handleSmartQueryChange(e.target.value)}
+                    placeholder="e.g. 100t concrete in Noida needed by next Friday"
+                    className="block h-11 w-full rounded-lg border border-emerald-300 bg-white pe-24 ps-3 text-sm font-medium text-ink-900 placeholder:text-steel-400 shadow-sm outline-none transition focus:border-loop-500 focus:ring-2 focus:ring-loop-500/20 dark:border-emerald-700 dark:bg-ink-900 dark:text-white"
+                  />
+                  <span className="pointer-events-none absolute inset-e-2 top-1/2 -translate-y-1/2 rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+                    Auto-fill
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label htmlFor="material-type-select" className="block text-xs font-semibold text-steel-700 dark:text-steel-300">Material Type</label>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvanced(!showAdvanced)}
+                  className="text-[11px] font-semibold text-loop-700 hover:underline dark:text-loop-300"
+                >
+                  {showAdvanced ? "Simple View" : "Show Advanced Options"}
+                </button>
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {(["concrete", "brick", "steel", "timber", "plasterboard", "glass"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => { setType(t); setCustomName(""); }}
+                    className={cn(
+                      "flex flex-col items-center justify-center rounded-lg border p-2 text-xs font-medium transition",
+                      type === t
+                        ? "border-loop-500 bg-loop-50 text-loop-800 ring-2 ring-loop-500/20 dark:bg-loop-900/40 dark:text-loop-200"
+                        : "border-steel-200 bg-white text-steel-700 hover:border-steel-300 dark:border-steel-700 dark:bg-ink-900 dark:text-steel-300"
+                    )}
+                  >
+                    <span className="capitalize">{TYPE_LABEL[t]}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => setType(type === CUSTOM_TYPE ? "concrete" : CUSTOM_TYPE)}
+                  className="text-xs text-steel-500 hover:underline dark:text-steel-400"
+                >
+                  {type === CUSTOM_TYPE ? "Choose standard material" : "Need something else? Add custom material"}
+                </button>
+              </div>
+              {type === CUSTOM_TYPE && (
+                <div className="mt-2">
+                  <input
+                    type="text"
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                    placeholder="Enter custom material (e.g. Copper wiring, Crushed glass)"
+                    className={requestInputClass}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="required-tonnes" className="block text-xs font-semibold text-steel-700 dark:text-steel-300">Quantity Required (Tonnes) *</label>
+                <input
+                  id="required-tonnes"
+                  type="number"
+                  min="0.1"
+                  step="0.1"
+                  value={requiredT}
+                  onChange={(e) => setRequiredT(e.target.value)}
+                  placeholder="e.g. 50"
+                  className={requestInputClass}
+                />
+              </div>
+              <div>
+                <label htmlFor="needed-by-date" className="block text-xs font-semibold text-steel-700 dark:text-steel-300">Needed By Date *</label>
+                <input
+                  id="needed-by-date"
+                  type="date"
+                  value={period}
+                  onChange={(e) => setPeriod(e.target.value)}
+                  className={requestInputClass}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="budget-per-tonne" className="block text-xs font-semibold text-steel-700 dark:text-steel-300">Target Budget per Tonne (₹/t)</label>
+                <input
+                  id="budget-per-tonne"
+                  type="number"
+                  min="0"
+                  value={budgetPerT}
+                  onChange={(e) => setBudgetPerT(e.target.value)}
+                  placeholder="e.g. 1200 (optional)"
+                  className={requestInputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-steel-700 dark:text-steel-300">Receiving Site Location</label>
+                <div className="mt-1.5">
+                  <AddressLocation
+                    address={location}
+                    onAddressChange={(val) => setLocation(val)}
+                    geo={geo}
+                    onGeoChange={(g) => setGeo(g)}
+                    placeholder="Search site address or landmark"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {showAdvanced && (
+              <div>
+                <label htmlFor="demand-notes" className="block text-xs font-semibold text-steel-700 dark:text-steel-300">Specifications &amp; Constraints</label>
+                <textarea
+                  id="demand-notes"
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="e.g. Grade A only, minimum batch 20t, crane required for unload."
+                  className="mt-1.5 block w-full rounded-lg border border-steel-200 bg-white p-2.5 font-inter text-sm text-ink-900 shadow-sm outline-none transition focus:border-loop-500 focus:ring-2 focus:ring-loop-500/15 dark:border-steel-700 dark:bg-ink-900 dark:text-white"
+                />
+              </div>
+            )}
+
+            {error && <p className="text-xs font-medium text-error-600 dark:text-error-400">{error}</p>}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-steel-200 pt-4 dark:border-steel-800">
+              <Button size="sm" className="rounded-lg" variant="primary" type="submit">
+                {editingDraftId ? "Publish Request" : "📢 Broadcast Requirement in 1 Tap ⚡"}
+              </Button>
+              <Button size="sm" className="rounded-lg" variant="outline" type="button" onClick={handleSaveDemandDraft}>
+                {editingDraftId ? "Save Changes to Draft" : "Save Draft"}
+              </Button>
+              <Button size="sm" className="rounded-lg" variant="outline" type="button" onClick={() => { setIsAdding(false); setEditingDraftId(null); setRequiredT(""); setPeriod(""); setBudgetPerT(""); setNotes(""); setError(""); }}>
+                Discard
+              </Button>
+            </div>
+          </form>
+        </div>
+      </Modal>
+
+      {/* Lightbox Photo Preview Modal */}
+      {photoPreviewModalOpen && expandedDemand && (
+        <Modal
+          isOpen={photoPreviewModalOpen}
+          onClose={() => setPhotoPreviewModalOpen(false)}
+          className="max-w-3xl overflow-hidden p-0 bg-black/95 rounded-2xl"
+        >
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setPhotoPreviewModalOpen(false)}
+              className="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+              aria-label="Close photo preview"
+            >
+              ✕
+            </button>
+            <img
+              src={materialMediaFor(expandedDemand.materialType).src}
+              alt={materialMediaFor(expandedDemand.materialType).alt}
+              className="w-full max-h-[80vh] object-contain"
+            />
+            <div className="p-4 bg-[#14231a] text-white">
+              <p className="font-archivo font-bold text-lg">{materialTypeLabel(expandedDemand.materialType)}</p>
+              <p className="text-xs text-white/70">{expandedDemand.id} · {expandedDemand.location}</p>
             </div>
           </div>
-        </VideoPanel>
+        </Modal>
+      )}
 
-        {/* 4 Interactive Summary Cards */}
-        <section
-          aria-label="Request stage metrics"
-          className="relative z-20 mx-auto -mt-7 max-w-[1120px] px-4 sm:-mt-8 sm:px-6 lg:-mt-9"
-        >
-          <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4 lg:gap-4">
-            {summaryMetrics.map((card, index) => (
-              <motion.div
-                key={card.label}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, delay: index * 0.04 }}
-                onClick={card.onClick}
-                className={cn(
-                  "flex min-h-[72px] cursor-pointer items-center gap-3 rounded-2xl border bg-white/95 px-3.5 py-3 shadow-[0_8px_20px_rgba(20,35,25,0.06)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_24px_rgba(20,35,25,0.1)] dark:bg-[#15231b]/95 sm:px-4 sm:py-3.5",
-                  card.highlight
-                    ? "border-amber-400/80 ring-2 ring-amber-400/20 dark:border-amber-600/70"
-                    : "border-[#e4e1d7] dark:border-steel-700/80"
-                )}
+      {expandedDemand ? (() => {
+        const coveredT = calculateCoveredT(expandedDemand.id);
+        const heldT = dataset.bookings
+          .filter((b) => b.demandId === expandedDemand.id && b.status === "hold")
+          .reduce((total, b) => total + b.tonnesT, 0);
+        const remainingT = Math.max(0, expandedDemand.requiredT - coveredT);
+        const percentCovered = Math.min(100, (coveredT / expandedDemand.requiredT) * 100);
+        const media = materialMediaFor(expandedDemand.materialType);
+        const typeLabel = materialTypeLabel(expandedDemand.materialType);
+        const targetProvider =
+          expandedDemand.targetProviderName ??
+          dataset.providerListings?.find((item) => item.materialId === expandedDemand.targetMaterialId)?.organization ??
+          "ABC";
+        const requestOffers =
+          dataset.offers?.filter(
+            (o) => o.demandId === expandedDemand.id && ["pending", "accepted"].includes(o.status)
+          ) ?? [];
+        const stage = computeRequestSentStage(expandedDemand, dataset);
+        const linkedBooking = dataset.bookings?.find(
+          (b) =>
+            (b.demandId === expandedDemand.id ||
+              (expandedDemand.targetMaterialId && b.materialId === expandedDemand.targetMaterialId)) &&
+            b.status !== "cancelled"
+        );
+
+        return (
+          <div className="mx-auto max-w-[1440px] px-4 pt-6 pb-24 sm:px-6 sm:pt-8 lg:px-8 xl:px-10">
+            {/* Top Navigation & Breadcrumbs */}
+            <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <button
+                type="button"
+                onClick={closeDemandDetails}
+                className="inline-flex items-center gap-2 rounded-lg border border-[#d6ddd6] bg-white px-3 py-1.5 text-xs font-semibold text-[#304d37] shadow-xs transition hover:bg-[#edf2ee] hover:text-[#182e20] dark:border-steel-700 dark:bg-white/5 dark:text-[#a6cbb0] dark:hover:bg-white/10"
               >
-                <span className={cn(
-                  "flex size-9 shrink-0 items-center justify-center rounded-xl sm:size-10",
-                  card.highlight
-                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                    : "bg-[#eef6ef] text-[#2c6e43] dark:bg-[#20372a] dark:text-[#6ee584]"
-                )}>
-                  {card.icon}
+                ← Back to all requests
+              </button>
+              <div className="flex items-center gap-2 text-xs text-[#718576] dark:text-gray-400">
+                <span>Material Requests</span>
+                <span>›</span>
+                <span className="font-bold text-[#14261a] dark:text-white">{expandedDemand.id}</span>
+              </div>
+            </nav>
+
+            {sentMessage && (
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200">
+                {sentMessage}
+              </div>
+            )}
+
+            {/* 2-Column Responsive Grid */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+              {/* Left Column (approx 65% width / 8 cols) */}
+              <div className="space-y-6 lg:col-span-8">
+                {/* Hero Banner */}
+                <div className="relative overflow-hidden rounded-2xl bg-[#0b331e] p-6 text-white shadow-sm sm:rounded-3xl sm:p-7">
+                  <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+                    <div className="min-w-0 flex-1">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1b5536]/80 px-3 py-1 text-xs font-semibold text-[#7bf19a] border border-[#7bf19a]/25 backdrop-blur-sm">
+                        <span className="text-sm">📦</span> Material Request
+                      </span>
+                      <h1 className="mt-3 font-archivo text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-[42px] leading-tight">
+                        {typeLabel}
+                      </h1>
+                      <p className="mt-1 text-sm font-medium text-white/85">
+                        {expandedDemand.id} <span className="mx-1.5 text-white/50">•</span> {expandedDemand.targetMaterialId ? `Sent to ${targetProvider}` : "Sent to ABC"}
+                      </p>
+                      <div className="mt-5 flex flex-wrap items-center gap-2 sm:gap-2.5">
+                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-black/25 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md shadow-xs">
+                          📍 {expandedDemand.location}
+                        </span>
+                        {expandedDemand.targetMaterialId && (
+                          <Link
+                            to={`/app/receiver/overview?passport=${encodeURIComponent(expandedDemand.targetMaterialId)}`}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-black/25 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md shadow-xs transition hover:bg-black/40 hover:border-white/40"
+                          >
+                            📄 Passport {expandedDemand.targetMaterialId}
+                          </Link>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-black/25 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md shadow-xs">
+                          📅 {formatDetailDate(expandedDemand.period)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="relative shrink-0 self-center sm:self-auto">
+                      <div className="relative h-36 w-48 sm:h-44 sm:w-60 overflow-hidden rounded-2xl border border-white/20 shadow-lg">
+                        <img
+                          src={media.src}
+                          alt={media.alt}
+                          className="size-full object-cover transition duration-300 hover:scale-105"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPhotoPreviewModalOpen(true)}
+                          className="absolute top-2.5 right-2.5 flex size-8 items-center justify-center rounded-lg bg-black/45 text-white backdrop-blur-md transition hover:bg-black/70"
+                          aria-label="Expand material photo"
+                        >
+                          <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="15 3 21 3 21 9" />
+                            <polyline points="9 21 3 21 3 15" />
+                            <line x1="21" y1="3" x2="14" y2="10" />
+                            <line x1="3" y1="21" x2="10" y2="14" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Request Details Card */}
+                <div className="rounded-2xl border border-[#e5e8e3] bg-white p-6 shadow-xs dark:border-steel-800 dark:bg-[#142319] sm:p-7">
+                  <div className="flex items-center justify-between gap-3 border-b border-[#edf1ec] pb-5 dark:border-steel-800/80">
+                    <h2 className="font-archivo text-xl font-bold tracking-tight text-[#14241a] dark:text-white">
+                      Request Details
+                    </h2>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#def5e4] px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-[#166534] dark:bg-[#183d25] dark:text-[#78ea90]">
+                      <span className="size-2 rounded-full bg-[#27a851]" />
+                      {expandedDemand.status}
+                    </span>
+                  </div>
+
+                  {/* 3 Metric Cards */}
+                  <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                    <div className="flex items-center gap-3.5 rounded-2xl border border-[#e6ebe6] bg-[#f9faf8] p-4 dark:border-steel-800/80 dark:bg-white/[0.02]">
+                      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#dcf4e4] text-[#1c733f] dark:bg-[#1c3d28] dark:text-[#78ea90]">
+                        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+                          <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
+                          <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#66776b] dark:text-gray-400">Requested</p>
+                        <p className="mt-0.5 font-archivo text-2xl font-bold tracking-tight text-[#14241a] dark:text-white">
+                          {expandedDemand.requiredT.toFixed(1)} t
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3.5 rounded-2xl border border-[#e6ebe6] bg-[#f9faf8] p-4 dark:border-steel-800/80 dark:bg-white/[0.02]">
+                      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#dcf4e4] text-[#1c733f] dark:bg-[#1c3d28] dark:text-[#78ea90]">
+                        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" />
+                          <path d="M15 18H9" />
+                          <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14v10Z" />
+                          <circle cx="17" cy="18.5" r="2.5" />
+                          <circle cx="7" cy="18.5" r="2.5" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#66776b] dark:text-gray-400">Received</p>
+                        <p className="mt-0.5 font-archivo text-2xl font-bold tracking-tight text-[#14241a] dark:text-white">
+                          {coveredT.toFixed(1)} t
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3.5 rounded-2xl border border-[#e6ebe6] bg-[#f9faf8] p-4 dark:border-steel-800/80 dark:bg-white/[0.02]">
+                      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#dcf4e4] text-[#1c733f] dark:bg-[#1c3d28] dark:text-[#78ea90]">
+                        <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#66776b] dark:text-gray-400">Remaining</p>
+                        <p className="mt-0.5 font-archivo text-2xl font-bold tracking-tight text-[#14241a] dark:text-white">
+                          {remainingT.toFixed(1)} t
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Coverage from confirmed slots */}
+                  <div className="mt-6 border-t border-[#edf1ec] pt-5 dark:border-steel-800/80">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="flex items-center gap-1.5 font-semibold text-[#14241a] dark:text-white">
+                        Coverage from confirmed slots
+                        <span className="cursor-help text-xs text-[#718075] dark:text-gray-400" title="Percentage of this demand covered by confirmed provider bookings">ⓘ</span>
+                      </span>
+                      <span className="font-bold text-[#14241a] dark:text-white">
+                        {coveredT.toFixed(1)} t covered ({percentCovered.toFixed(0)}%)
+                      </span>
+                    </div>
+                    <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-[#e8ece7] dark:bg-steel-800">
+                      <div
+                        className="h-full rounded-full bg-[#2da650] transition-all duration-500"
+                        style={{ width: `${percentCovered}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* 3 Info Columns */}
+                  <div className="mt-6 grid grid-cols-1 gap-5 border-t border-[#edf1ec] pt-5 sm:grid-cols-3 dark:border-steel-800/80">
+                    <div className="flex items-start gap-3">
+                      <span className="text-base text-[#1b7a42]">📅</span>
+                      <div>
+                        <p className="text-xs font-semibold text-[#66776b] dark:text-gray-400">Required By</p>
+                        <p className="mt-1 font-archivo text-base font-bold text-[#14241a] dark:text-white">
+                          {expandedDemand.period}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3 sm:border-l sm:border-[#edf1ec] sm:pl-5 dark:sm:border-steel-800/80">
+                      <span className="text-base text-[#1b7a42]">🏢</span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#66776b] dark:text-gray-400">Receiving Facility</p>
+                        <p className="mt-1 font-archivo text-base font-bold text-[#14241a] dark:text-white">
+                          {expandedDemand.location}
+                        </p>
+                        {expandedDemand.geo && (
+                          <div className="mt-2.5 h-36 w-full overflow-hidden rounded-xl border border-steel-200 dark:border-steel-700">
+                            <LocationMap geo={expandedDemand.geo} className="h-full w-full" />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3 sm:border-l sm:border-[#edf1ec] sm:pl-5 dark:sm:border-steel-800/80">
+                      <span className="text-base text-[#1b7a42]">💰</span>
+                      <div>
+                        <p className="text-xs font-semibold text-[#66776b] dark:text-gray-400">Budget per Tonne</p>
+                        <p className="mt-1 font-archivo text-base font-bold text-[#14241a] dark:text-white">
+                          {expandedDemand.budgetPerT != null ? `₹${Number(expandedDemand.budgetPerT).toLocaleString("en-IN")}` : "Not specified"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Description */}
+                  <div className="mt-6 border-t border-[#edf1ec] pt-5 dark:border-steel-800/80">
+                    <p className="flex items-center gap-2 text-sm font-bold text-[#14241a] dark:text-white">
+                      <span>📄</span> Description
+                    </p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-[#66776b] dark:text-gray-300">
+                      {expandedDemand.notes || "No additional description provided."}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Preserved Capacity & Offers Sections */}
+                <div className="space-y-6">
+                  <DemandCapacity
+                    demand={expandedDemand}
+                    dataset={dataset}
+                    receiverId={receiverId}
+                    addCapacityAction={addCapacityAction}
+                    updateCapacityAction={updateCapacityAction}
+                  />
+
+                  {requestOffers.length > 0 && (
+                    <div className="rounded-2xl border border-steel-200 bg-white p-6 shadow-xs dark:border-steel-800 dark:bg-[#142319]">
+                      <h3 className="mb-4 font-archivo text-lg font-bold text-[#14241a] dark:text-white">
+                        Confirmed Offers ({requestOffers.filter((o) => o.status === "accepted").length}) · Pending proposals ({requestOffers.filter((o) => o.status === "pending").length})
+                      </h3>
+                      <div className="space-y-3">
+                        {requestOffers.map((offer) => {
+                          const passport = dataset.materials.find((material) => material.id === offer.passportId);
+                          const photo = passport ? materialMedia(passport)[0] : undefined;
+                          const receiverDistanceKm = dataset.receivers.find((item) => item.id === expandedDemand.receiverId)?.distanceKm;
+                          const matchCandidates = contextualMatch(dataset, { demandId: expandedDemand.id, offerId: offer.id });
+                          const bestMatch = matchCandidates.length > 0 ? matchCandidates[0] : null;
+                          return (
+                            <div key={offer.id} id={`offer-${offer.id}`} tabIndex={-1} className={cn("scroll-mt-24 flex flex-col gap-3 rounded-xl border border-steel-100 bg-[#fbfbf9] p-4 transition-colors hover:border-steel-400 dark:border-steel-800 dark:bg-gray-900 dark:hover:border-steel-600 sm:flex-row sm:items-start sm:justify-between sm:flex-wrap", searchParams.get("offer") === offer.id && "ring-2 ring-[#2da650]")}>
+                              <div className="flex min-w-0 flex-1 gap-3">
+                                {photo && <img src={photo.src} alt={photo.caption} className="size-20 shrink-0 rounded-lg object-cover" />}
+                                <div>
+                                  <p className="text-sm font-semibold text-ink-900 dark:text-gray-100">Provider offer · {receiverDistanceKm ?? "—"} km away</p>
+                                  <p className="mt-1 font-archivo text-lg font-bold text-ink-900 dark:text-white">{offer.offeredQuantityT.toFixed(1)} t {materialTypeLabel(passport?.type ?? expandedDemand.materialType)}</p>
+                                  <p className="text-sm text-steel-600 dark:text-gray-400">{passport?.condition ?? "Details unavailable"} condition · Grade {passport?.grade ?? "—"} · {passport?.evidence.length ?? 0} Evidence items</p>
+                                  <p className="mt-1 text-sm font-semibold text-ink-900 dark:text-white">{offer.pricePerT !== undefined ? <>{formatINRPerT(offer.counters?.at(-1)?.pricePerT ?? offer.pricePerT)} · Total {formatINR((offer.counters?.at(-1)?.pricePerT ?? offer.pricePerT) * offer.offeredQuantityT)}</> : "Price on request"}</p>
+                                  {bestMatch && (
+                                    <details className="mt-2 text-xs">
+                                      <summary className="cursor-pointer font-semibold text-[#1c733f] dark:text-[#78ea90]">View Match Analysis ▾</summary>
+                                      <div className="mt-2 text-left">
+                                        <MatchDetailsPanel match={bestMatch} />
+                                      </div>
+                                    </details>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-2 sm:flex-col sm:w-32">
+                                <StatusBadge status={offer.status} />
+                                {offer.status === "pending" && (
+                                  <>
+                                    <Button size="sm" className="min-h-10 w-full rounded-lg" onClick={() => void acceptOfferAction(offer.id)}>Accept offer</Button>
+                                    <Link className="inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-ink-900 px-3 text-xs font-semibold text-white dark:bg-white dark:text-ink-900" to={`/app/negotiations/${offer.id}`}>{t("negotiationReview")}</Link>
+                                    <Button size="sm" className="min-h-10 w-full rounded-lg" variant="outline" onClick={() => declineOfferAction(offer.id)}>Decline</Button>
+                                  </>
+                                )}
+                                {offer.status === "accepted" && (() => {
+                                  const linkedBooking = dataset.bookings.find((b) => (b.offerId === offer.id || (b.demandId === expandedDemand.id && b.materialId === offer.passportId)) && b.status !== "cancelled");
+                                  return (
+                                    <>
+                                      {linkedBooking ? (
+                                        <Link
+                                          to={`/app/orders/${linkedBooking.id}`}
+                                          className="inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-[#164b2d] px-3 text-xs font-bold text-white shadow-xs transition hover:bg-[#23633e] dark:bg-[#2f6641]"
+                                        >
+                                          View Order →
+                                        </Link>
+                                      ) : (
+                                        <Link
+                                          to="/app/bookings-deliveries"
+                                          className="inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-amber-600 px-3 text-xs font-bold text-white shadow-xs transition hover:bg-amber-700"
+                                        >
+                                          Schedule Slot →
+                                        </Link>
+                                      )}
+                                      <Link
+                                        to={`/app/negotiations/${offer.id}`}
+                                        className="inline-flex min-h-9 w-full items-center justify-center rounded-lg border border-steel-300 px-3 text-xs font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:text-steel-200"
+                                      >
+                                        Final Terms →
+                                      </Link>
+                                    </>
+                                  );
+                                })()}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column (approx 35% width / 4 cols) */}
+              <div className="space-y-6 lg:col-span-4">
+                {/* Request Status Card */}
+                <div className="rounded-2xl border border-[#e5e8e3] bg-white p-6 shadow-xs dark:border-steel-800 dark:bg-[#142319]">
+                  <h3 className="font-archivo text-lg font-bold text-[#14241a] dark:text-white mb-5">
+                    Request Status
+                  </h3>
+                  <div className="relative space-y-4">
+                    {/* Step 1: Request Created */}
+                    <div className="flex items-start gap-3.5">
+                      <div className="flex flex-col items-center">
+                        <span className="flex size-6 items-center justify-center rounded-full bg-[#27a851] text-white text-xs font-bold shadow-xs">
+                          ✓
+                        </span>
+                        <span className="w-0.5 h-8 bg-[#27a851] my-1" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-[#14241a] dark:text-white">Request Created</p>
+                        <p className="text-xs text-[#718075] dark:text-gray-400 mt-0.5">
+                          {formatDetailTimestamp(expandedDemand.createdAt, expandedDemand.period)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Step 2: Sent to Provider */}
+                    <div className="flex items-start gap-3.5">
+                      <div className="flex flex-col items-center">
+                        <span className="flex size-6 items-center justify-center rounded-full ring-2 ring-[#27a851] bg-white dark:bg-[#142319]">
+                          <span className="size-2.5 rounded-full bg-[#27a851]" />
+                        </span>
+                        <span className="w-0.5 h-8 bg-[#d5ddd6] dark:bg-steel-700 my-1" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-[#14241a] dark:text-white">
+                          {expandedDemand.targetMaterialId ? `Sent to Provider (${targetProvider})` : "Sent to Provider (ABC)"}
+                        </p>
+                        <p className="text-xs text-[#718075] dark:text-gray-400 mt-0.5">
+                          {stage.key === "in_negotiation" ? "In negotiation" : stage.key === "offer_received" ? "Offer received" : "Awaiting response"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Step 3: Receiving Plan */}
+                    <div className="flex items-start gap-3.5">
+                      <div className="flex flex-col items-center">
+                        <span className="flex size-6 items-center justify-center rounded-full border-2 border-[#ccd4cd] dark:border-steel-600 bg-white dark:bg-[#142319]" />
+                        <span className="w-0.5 h-8 bg-[#d5ddd6] dark:bg-steel-700 my-1" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-[#14241a] dark:text-white">Receiving Plan</p>
+                        <p className="text-xs text-[#718075] dark:text-gray-400 mt-0.5">
+                          {heldT > 0 ? `${heldT.toFixed(1)} t capacity reserved` : "Not set"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Step 4: Order & Delivery */}
+                    <div className="flex items-start gap-3.5">
+                      <div className="flex flex-col items-center">
+                        <span className="flex size-6 items-center justify-center rounded-full border-2 border-[#ccd4cd] dark:border-steel-600 bg-white dark:bg-[#142319]" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-[#14241a] dark:text-white">Order & Delivery</p>
+                        <p className="text-xs text-[#718075] dark:text-gray-400 mt-0.5">
+                          {linkedBooking ? `#${linkedBooking.id.slice(0, 8)} confirmed` : "Not placed"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Actions Card */}
+                <div className="rounded-2xl border border-[#e5e8e3] bg-white p-6 shadow-xs dark:border-steel-800 dark:bg-[#142319]">
+                  <h3 className="font-archivo text-lg font-bold text-[#14241a] dark:text-white mb-4">
+                    Actions
+                  </h3>
+                  <div className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => openEditDemand(expandedDemand)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#135835] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#0f462a] active:scale-98"
+                    >
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                        <path d="m15 5 4 4" />
+                      </svg>
+                      Edit Request
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDemand(expandedDemand.id)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#ccd5cd] bg-white px-4 py-3 text-sm font-bold text-[#28382d] transition hover:border-red-300 hover:bg-red-50/60 hover:text-red-700 dark:border-steel-700 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-red-950/25 active:scale-98"
+                    >
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 6h18" />
+                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                      </svg>
+                      Delete Request
+                    </button>
+
+                    {["OPEN", "PARTIALLY_COVERED"].includes(expandedDemand.status) && (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelDemand(expandedDemand.id)}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#ccd5cd] bg-white px-4 py-3 text-sm font-bold text-[#28382d] transition hover:border-amber-300 hover:bg-amber-50/60 hover:text-amber-800 dark:border-steel-700 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-amber-950/25 active:scale-98"
+                      >
+                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M18 6 6 18" />
+                          <path d="m6 6 12 12" />
+                        </svg>
+                        Cancel Request
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Find Matching Providers Card */}
+                <div className="rounded-2xl border border-[#d2edd9] bg-[#f0f9f3] p-5 shadow-xs dark:border-[#1d492f] dark:bg-[#122e1e]">
+                  <div className="flex items-center gap-2">
+                    <svg className="size-4.5 text-[#1b7a42] dark:text-[#78ea90]" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3Z"/>
+                    </svg>
+                    <h4 className="font-archivo text-base font-bold text-[#113a23] dark:text-[#8cf19e]">
+                      Find Matching Providers
+                    </h4>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-[#3b6348] dark:text-[#a5d8b2]">
+                    View available {typeLabel.toLowerCase()} from verified providers with best price & location.
+                  </p>
+                  <Link
+                    to={`/app/receiver/overview?q=${encodeURIComponent(typeLabel)}`}
+                    className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#135835] px-4 py-3 text-center text-sm font-bold text-white shadow-sm transition hover:bg-[#0f462a] active:scale-98"
+                  >
+                    Browse Matching Providers →
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })() : (
+        <>
+          {/* Hero Section */}
+          <section className="relative">
+            <VideoPanel
+              video={ambientVideo.receiverDemand}
+              aspect="min-h-[250px] sm:min-h-[265px] lg:min-h-[285px]"
+              className="rounded-none border-0 shadow-none"
+              scrim="bg-gradient-to-r from-[#0d2217]/95 via-[#0e2418]/82 to-[#10251a]/40"
+            >
+              <div className="relative z-10 mx-auto flex h-full max-w-[1120px] flex-col justify-end px-4 pb-12 pt-16 sm:px-6 sm:pb-14 sm:pt-18 lg:pb-16 lg:pt-20">
+                <span className="inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-[#12251b]/50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#d2dfd2] backdrop-blur-sm sm:text-xs">
+                  <span className="size-1.5 rounded-full bg-[#75e98b]" />
+                  Receiver operations
                 </span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-archivo text-xl font-bold leading-tight text-[#17251d] dark:text-white sm:text-2xl">
-                    {card.value}
-                  </p>
-                  <p className="truncate text-xs font-bold text-[#1f2e24] dark:text-gray-100 sm:text-[13px]">
-                    {card.label}
-                  </p>
-                  <p className="truncate text-[10px] text-[#717c72] dark:text-gray-400 sm:text-[11px]">
-                    {card.subtext}
+                <div className="mt-2.5 max-w-2xl">
+                  <h1 className="font-archivo text-3xl font-bold tracking-tight text-white drop-shadow-sm sm:text-4xl lg:text-[42px] leading-[1.1]">
+                    Material <span className="text-[#6ee584]">Requests</span>
+                  </h1>
+                  <p className="mt-1 text-xs text-white/75 sm:text-sm">
+                    Track all sent requests, inbound provider offers, and their current negotiation stages.
                   </p>
                 </div>
-              </motion.div>
-            ))}
-          </div>
-        </section>
-      </section>
+              </div>
+            </VideoPanel>
 
-      {sentMessage && <p role="status" className="mx-auto mb-4 mt-4 max-w-[1120px] border-l-4 border-loop-500 bg-loop-50 px-4 py-3 text-sm font-medium text-loop-800 dark:bg-loop-500/10 dark:text-loop-200 sm:mx-6 lg:mx-auto">{sentMessage}</p>}
+            {/* 4 Interactive Summary Cards */}
+            <section
+              aria-label="Request stage metrics"
+              className="relative z-20 mx-auto -mt-7 max-w-[1120px] px-4 sm:-mt-8 sm:px-6 lg:-mt-9"
+            >
+              <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4 lg:gap-4">
+                {summaryMetrics.map((card, index) => (
+                  <motion.div
+                    key={card.label}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.35, delay: index * 0.04 }}
+                    onClick={card.onClick}
+                    className={cn(
+                      "flex min-h-[72px] cursor-pointer items-center gap-3 rounded-2xl border bg-white/95 px-3.5 py-3 shadow-[0_8px_20px_rgba(20,35,25,0.06)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_24px_rgba(20,35,25,0.1)] dark:bg-[#15231b]/95 sm:px-4 sm:py-3.5",
+                      card.highlight
+                        ? "border-amber-400/80 ring-2 ring-amber-400/20 dark:border-amber-600/70"
+                        : "border-[#e4e1d7] dark:border-steel-700/80"
+                    )}
+                  >
+                    <span className={cn(
+                      "flex size-9 shrink-0 items-center justify-center rounded-xl sm:size-10",
+                      card.highlight
+                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                        : "bg-[#eef6ef] text-[#2c6e43] dark:bg-[#20372a] dark:text-[#6ee584]"
+                    )}>
+                      {card.icon}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-archivo text-xl font-bold leading-tight text-[#17251d] dark:text-white sm:text-2xl">
+                        {card.value}
+                      </p>
+                      <p className="truncate text-xs font-bold text-[#1f2e24] dark:text-gray-100 sm:text-[13px]">
+                        {card.label}
+                      </p>
+                      <p className="truncate text-[10px] text-[#717c72] dark:text-gray-400 sm:text-[11px]">
+                        {card.subtext}
+                      </p>
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+            </section>
+          </section>
+
+          {sentMessage && <p role="status" className="mx-auto mb-4 mt-4 max-w-[1120px] border-l-4 border-loop-500 bg-loop-50 px-4 py-3 text-sm font-medium text-loop-800 dark:bg-loop-500/10 dark:text-loop-200 sm:mx-6 lg:mx-auto">{sentMessage}</p>}
 
       {/* Add Request Modal */}
       <Modal isOpen={isAdding} onClose={() => { setIsAdding(false); setEditingDraftId(null); }} showCloseButton={false} className="mx-4 max-h-[90dvh] max-w-xl overflow-y-auto p-5 font-inter shadow-2xl sm:p-6">
@@ -1219,17 +2007,18 @@ export default function Demand() {
 
                       <button
                         type="button"
-                        onClick={() => setExpandedOverride({ query, id: demand.id })}
-                        className="text-xs font-semibold text-[#416d4b] hover:underline dark:text-[#b8d0bd]"
+                        onClick={() => openDemandDetails(demand.id)}
+                        className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[#164b2d] px-4 py-2 text-xs font-bold text-white shadow-sm transition duration-150 hover:bg-[#23633e] hover:shadow-md active:scale-98 dark:bg-[#1f5c38] dark:hover:bg-[#287346]"
                       >
-                        View Request Details →
+                        <span>View Request Details</span>
+                        <span aria-hidden="true">→</span>
                       </button>
 
                       {demand.status === "OPEN" && !stage.booking && (
                         <button
                           type="button"
                           onClick={() => cancelDemandAction(demand.id)}
-                          className="text-[11px] text-red-600 hover:underline dark:text-red-400"
+                          className="mt-1 text-[11px] font-medium text-red-600 hover:text-red-700 hover:underline dark:text-red-400 dark:hover:text-red-300"
                         >
                           Cancel Request
                         </button>
@@ -1485,274 +2274,8 @@ export default function Demand() {
           </div>
         )
       )}
-
-      {/* ---------------------------------------------------- */}
-      {/* Expandable Demand Details Drawer                     */}
-      {/* ---------------------------------------------------- */}
-      <AnimatePresence>
-        {expandedDemand && (
-          <>
-            <motion.button
-              type="button"
-              aria-label="Close request details"
-              onClick={() => setExpandedOverride({ query, id: null })}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[80] cursor-default bg-[#101a13]/45 backdrop-blur-[2px]"
-            />
-            <motion.article
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "spring", damping: 32, stiffness: 300 }}
-              key={`details-${expandedDemand.id}`}
-              id={`demand-${expandedDemand.id}-details`}
-              role="dialog"
-              aria-modal="true"
-              aria-label={`${materialTypeLabel(expandedDemand.materialType)} request details`}
-              className="fixed inset-y-0 right-0 z-[81] w-full overflow-y-auto border-l border-[#e8e7df] bg-[#fffefa] shadow-2xl dark:border-steel-800 dark:bg-[#111b14] sm:max-w-[620px]"
-            >
-              {(() => {
-                const coveredT = calculateCoveredT(expandedDemand.id);
-                const heldT = dataset.bookings.filter((b) => b.demandId === expandedDemand.id && b.status === "hold")
-                  .reduce((total, b) => total + b.tonnesT, 0);
-                const remainingT = Math.max(0, expandedDemand.requiredT - coveredT);
-                const percentCovered = Math.min(100, (coveredT / expandedDemand.requiredT) * 100);
-                const media = materialMediaFor(expandedDemand.materialType);
-                const typeLabel = materialTypeLabel(expandedDemand.materialType);
-                const requestOffers = dataset.offers?.filter((o) => o.demandId === expandedDemand.id && ["pending", "accepted"].includes(o.status)) ?? [];
-
-                return (
-                  <>
-                    <figure className="relative h-40 w-full overflow-hidden sm:h-52">
-                      <img src={media.src} alt={media.alt} loading="lazy" className="size-full object-cover" />
-                      <div className="absolute inset-0 bg-gradient-to-t from-ink-950/70 via-ink-950/25 to-ink-950/10" aria-hidden="true" />
-                      <button
-                        type="button"
-                        aria-label="Close request details"
-                        onClick={() => setExpandedOverride({ query, id: null })}
-                        className="absolute right-4 top-4 z-10 flex size-9 items-center justify-center rounded-full border border-white/40 bg-ink-950/35 text-2xl leading-none text-white backdrop-blur-sm transition hover:bg-ink-950/65"
-                      >
-                        ×
-                      </button>
-                      <figcaption className="absolute inset-x-0 bottom-0 flex items-end justify-between px-5 pb-4 sm:px-7 sm:pb-5">
-                        <span className="font-archivo text-lg font-bold uppercase tracking-wide text-white sm:text-xl">{typeLabel}</span>
-                        <span className="ledger-numeral text-base font-bold text-white/95 sm:text-lg">{expandedDemand.requiredT.toFixed(1)} t</span>
-                      </figcaption>
-                    </figure>
-
-                    <div className="p-5 sm:p-7">
-                      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="min-w-0">
-                          <p className="eyebrow-label text-steel-500 dark:text-steel-400">Material request · {expandedDemand.id}</p>
-                          <h3 className="mt-1.5 font-archivo text-2xl font-bold tracking-tight text-ink-900 dark:text-white sm:text-3xl">{typeLabel}</h3>
-                          <p className="mt-1.5 text-sm text-steel-600 dark:text-gray-400">
-                            <span className="font-semibold text-ink-900 dark:text-gray-200">{/^\d{4}-\d{2}-\d{2}$/.test(expandedDemand.period) ? formatDate(expandedDemand.period) : expandedDemand.period}</span> · {expandedDemand.location}
-                          </p>
-                          {expandedDemand.targetMaterialId && (
-                            <p className="mt-2 text-sm font-semibold text-loop-700 dark:text-loop-300">
-                              {t("directRequest.recipient", {
-                                provider: expandedDemand.targetProviderName ?? dataset.providerListings?.find((item) => item.materialId === expandedDemand.targetMaterialId)?.organization ?? "Provider",
-                                reference: expandedDemand.targetMaterialId,
-                              })}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-start gap-x-12 gap-y-5">
-                          <div>
-                            <p className="eyebrow-label text-steel-500 dark:text-steel-400">Requested</p>
-                            <p className="ledger-numeral mt-2 text-3xl font-bold tracking-tight text-ink-900 dark:text-white">
-                              {expandedDemand.requiredT.toFixed(1)} <span className="text-xl font-bold text-steel-400">t</span>
-                            </p>
-                          </div>
-                          <div>
-                            <p className="eyebrow-label text-steel-500 dark:text-steel-400">Received</p>
-                            <p className="ledger-numeral mt-2 text-3xl font-bold tracking-tight text-loop-600 dark:text-loop-400">
-                              {coveredT.toFixed(1)} <span className="text-xl font-bold text-steel-400">t</span>
-                            </p>
-                          </div>
-                          <div>
-                            <p className="eyebrow-label text-steel-500 dark:text-steel-400">Remaining</p>
-                            <p className="ledger-numeral mt-2 text-3xl font-bold tracking-tight text-ink-900 dark:text-white">
-                              {remainingT.toFixed(1)} <span className="text-xl font-bold text-steel-400">t</span>
-                            </p>
-                            {heldT > 0 && <p className="mt-1 text-xs text-steel-500 dark:text-gray-400">{heldT.toFixed(1)} t waiting on capacity</p>}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 lg:flex-col lg:items-end">
-                          <StatusBadge status={expandedDemand.status} />
-                          <RecordActions kind="request" id={expandedDemand.id} />
-                          {["OPEN", "PARTIALLY_COVERED"].includes(expandedDemand.status) &&
-                            !dataset.bookings.some((booking) => booking.demandId === expandedDemand.id && booking.status !== "cancelled") && (
-                              <Button size="sm" variant="outline" onClick={() => cancelDemandAction(expandedDemand.id)}>
-                                Cancel Request
-                              </Button>
-                            )}
-                          <button
-                            type="button"
-                            onClick={() => setExpandedOverride({ query, id: null })}
-                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-steel-600 transition-colors hover:bg-steel-100 hover:text-ink-900 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-white"
-                          >
-                            Close details <span aria-hidden="true">×</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Coverage Progress */}
-                      <div className="mt-section border-t border-steel-100 pt-5 dark:border-steel-800/60">
-                        <div className="flex items-center justify-between text-sm">
-                          <span className="font-semibold text-steel-700 dark:text-gray-300">Coverage from confirmed slots</span>
-                          <span className="ledger-numeral font-bold text-ink-900 dark:text-white">{coveredT.toFixed(1)} t covered</span>
-                        </div>
-                        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-steel-100 dark:bg-steel-800" role="img" aria-label={`${percentCovered.toFixed(0)}% of the request covered`}>
-                          <div
-                            className={cn("h-full rounded-full transition-all", percentCovered === 100 ? "bg-loop-500" : "bg-loop-400 dark:bg-loop-500")}
-                            style={{ width: `${percentCovered}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="mt-5 grid gap-5 border-t border-steel-100 pt-5 sm:grid-cols-3 sm:gap-0 dark:border-steel-800/60">
-                        <div className="flex items-start gap-3 sm:pr-6">
-                          <CalenderIcon className="mt-0.5 size-5 shrink-0 text-steel-500 dark:text-steel-400" />
-                          <div>
-                            <p className="eyebrow-label text-steel-500 dark:text-steel-400">Required by</p>
-                            <p className="mt-1.5 text-sm font-semibold text-ink-900 dark:text-white">{expandedDemand.period}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-start gap-3 sm:border-l sm:border-steel-100 sm:px-6 dark:sm:border-steel-800/60">
-                          <MapIcon className="mt-0.5 size-5 shrink-0 text-steel-500 dark:text-steel-400" />
-                          <div>
-                            <p className="eyebrow-label text-steel-500 dark:text-steel-400">Receiving facility</p>
-                            <p className="mt-1.5 text-sm font-semibold text-ink-900 dark:text-white">{expandedDemand.location}</p>
-                            {expandedDemand.geo && <LocationMap geo={expandedDemand.geo} className="mt-3 h-40" />}
-                          </div>
-                        </div>
-                        <div className="flex items-start gap-3 sm:border-l sm:border-steel-100 sm:pl-6 dark:sm:border-steel-800/60">
-                          <FileIcon className="mt-0.5 size-5 shrink-0 text-steel-500 dark:text-steel-400" />
-                          <div>
-                            <p className="eyebrow-label text-steel-500 dark:text-steel-400">Budget per tonne</p>
-                            <p className="mt-1.5 text-sm font-semibold text-ink-900 dark:text-white">
-                              {expandedDemand.budgetPerT !== undefined ? `₹${expandedDemand.budgetPerT.toLocaleString("en-IN")}/tonne` : "Not specified"}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="mt-5 border border-steel-200 bg-steel-50/70 p-4 dark:border-steel-800 dark:bg-white/[0.03] rounded-surface">
-                        <p className="eyebrow-label text-steel-500 dark:text-steel-400">Description</p>
-                        <p className="mt-1.5 text-sm leading-relaxed text-ink-800 dark:text-gray-200">{expandedDemand.notes || "No additional description provided."}</p>
-                      </div>
-
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#c5dac9] bg-[#f4f9f5] p-3.5 dark:border-steel-700 dark:bg-[#15251a]">
-                        <div>
-                          <p className="text-xs font-bold text-[#1f4728] dark:text-[#8fe0a4]">Compatible Materials in Market</p>
-                          <p className="mt-0.5 text-xs text-[#516b57] dark:text-gray-300">Automatically ranked by suitability, landed cost, and distance for this demand.</p>
-                        </div>
-                        <Link
-                          to={`/app/receiver/providers?materialType=${encodeURIComponent(expandedDemand.materialType)}&quantityT=${remainingT > 0 && coveredT > 0 ? remainingT.toFixed(1) : expandedDemand.requiredT}&budgetPerT=${expandedDemand.budgetPerT ?? ""}&neededBy=${encodeURIComponent(expandedDemand.period ?? "")}`}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[#2e5e39] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#234a2c] dark:bg-[#437b50]"
-                        >
-                          Browse Matching Providers {remainingT > 0 && coveredT > 0 ? `(${remainingT.toFixed(1)}t balance)` : ""} →
-                        </Link>
-                      </div>
-
-                      <DemandCapacity demand={expandedDemand} dataset={dataset} receiverId={receiverId} addCapacityAction={addCapacityAction} updateCapacityAction={updateCapacityAction} />
-
-                      {/* Offers inside drawer */}
-                      {requestOffers.length > 0 && (
-                        <div className="mt-6 border border-loop-200 bg-loop-50/50 p-4 dark:border-loop-900/30 dark:bg-loop-900/10 rounded-surface">
-                          <h4 className="mb-3 font-archivo text-sm font-bold text-ink-900 dark:text-white">
-                            Confirmed Offers ({requestOffers.filter((o) => o.status === "accepted").length}) · Pending proposals ({requestOffers.filter((o) => o.status === "pending").length})
-                          </h4>
-                          <div className="space-y-3">
-                            {requestOffers.map((offer) => {
-                              const passport = dataset.materials.find((material) => material.id === offer.passportId);
-                              const photo = passport ? materialMedia(passport)[0] : undefined;
-                              const receiverDistanceKm = dataset.receivers.find((item) => item.id === expandedDemand.receiverId)?.distanceKm;
-                              const matchCandidates = contextualMatch(dataset, { demandId: expandedDemand.id, offerId: offer.id });
-                              const bestMatch = matchCandidates.length > 0 ? matchCandidates[0] : null;
-                              return (
-                                <div key={offer.id} id={`offer-${offer.id}`} tabIndex={-1} className={cn("scroll-mt-24 flex flex-col gap-3 rounded-lg border border-steel-100 bg-white p-4 transition-colors hover:border-steel-400 dark:border-steel-800 dark:bg-gray-900 dark:hover:border-steel-600 sm:flex-row sm:items-start sm:justify-between sm:flex-wrap", searchParams.get("offer") === offer.id && "ring-2 ring-loop-500")}>
-                                  <div className="flex min-w-0 flex-1 gap-3">
-                                    {photo && <img src={photo.src} alt={photo.caption} className="size-20 shrink-0 rounded-md object-cover" />}
-                                    <div>
-                                      <p className="text-sm font-semibold text-ink-900 dark:text-gray-100">Provider offer · {receiverDistanceKm ?? "—"} km away</p>
-                                      <p className="mt-1 font-archivo text-lg font-bold text-ink-900 dark:text-white">{offer.offeredQuantityT.toFixed(1)} t {materialTypeLabel(passport?.type ?? expandedDemand.materialType)}</p>
-                                      <p className="text-sm text-steel-600 dark:text-gray-400">{passport?.condition ?? "Details unavailable"} condition · Grade {passport?.grade ?? "—"} · {passport?.evidence.length ?? 0} Evidence items</p>
-                                      <p className="mt-1 text-sm font-semibold text-ink-900 dark:text-white">{offer.pricePerT !== undefined ? <>{formatINRPerT(offer.counters?.at(-1)?.pricePerT ?? offer.pricePerT)} · Total {formatINR((offer.counters?.at(-1)?.pricePerT ?? offer.pricePerT) * offer.offeredQuantityT)}</> : "Price on request"}</p>
-                                      <details className="mt-2 text-xs text-steel-500"><summary className="cursor-pointer">View details ▾</summary><span className="mt-1 block">Provider: {offer.providerId} · Material Passport: {offer.passportId} · Offer: {offer.id}</span>{passport?.evidence.map((item) => <span key={`${offer.id}-${item.label}`} className="mt-1 block">Evidence: {item.label}</span>)}</details>
-                                    </div>
-                                  </div>
-                                  <div className="flex flex-wrap gap-2 sm:flex-col sm:w-32">
-                                    <StatusBadge status={offer.status} />
-                                    {offer.status === "pending" && (
-                                      <>
-                                        <Button size="sm" className="min-h-11 w-full" onClick={() => void acceptOfferAction(offer.id)}>Accept offer</Button>
-                                        <Link className="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-ink-900 px-4 text-sm font-semibold text-white dark:bg-white dark:text-ink-900" to={`/app/negotiations/${offer.id}`}>{t("negotiationReview")}</Link>
-                                        <Button size="sm" className="min-h-11 w-full" variant="outline" onClick={() => declineOfferAction(offer.id)}>Decline</Button>
-                                      </>
-                                    )}
-                                    {offer.status === "accepted" && (() => {
-                                      const linkedBooking = dataset.bookings.find((b) => (b.offerId === offer.id || (b.demandId === expandedDemand.id && b.materialId === offer.passportId)) && b.status !== "cancelled");
-                                      return (
-                                        <>
-                                          {linkedBooking ? (
-                                            <Link
-                                              to={`/app/orders/${linkedBooking.id}`}
-                                              className="inline-flex min-h-10 w-full items-center justify-center rounded-md bg-[#164b2d] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#23633e] dark:bg-[#2f6641]"
-                                            >
-                                              View Order →
-                                            </Link>
-                                          ) : (
-                                            <Link
-                                              to="/app/bookings-deliveries"
-                                              className="inline-flex min-h-10 w-full items-center justify-center rounded-md bg-amber-600 px-3 text-xs font-bold text-white shadow-sm transition hover:bg-amber-700"
-                                            >
-                                              Schedule Slot →
-                                            </Link>
-                                          )}
-                                          <Link
-                                            to={`/app/negotiations/${offer.id}`}
-                                            className="inline-flex min-h-9 w-full items-center justify-center rounded-md border border-steel-300 px-3 text-xs font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:text-steel-200"
-                                          >
-                                            Final Terms →
-                                          </Link>
-                                        </>
-                                      );
-                                    })()}
-                                  </div>
-                                  
-                                  <details className="mt-1 basis-full"><summary className="cursor-pointer text-xs font-semibold text-loop-700 dark:text-loop-300">View Match Analysis</summary>
-                                    <div className="mt-3 text-left">
-                                      {bestMatch ? (
-                                        <div className="space-y-4">
-                                          <p className="text-sm text-steel-600 dark:text-gray-300">Analysis against your requirement:</p>
-                                          <MatchDetailsPanel match={bestMatch} />
-                                        </div>
-                                      ) : <p className="text-sm text-steel-500">Match analysis unavailable.</p>}
-                                    </div>
-                                  </details>
-                                  <div className="mt-1 basis-full"><Link className="text-sm font-semibold text-loop-800 underline dark:text-loop-300" to={`/app/negotiations/${offer.id}`}>{t("negotiationChat.open")}</Link></div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      <p className="ledger-numeral mt-4 text-xs text-steel-500 dark:text-gray-400">Request ID: {expandedDemand.id}</p>
-                    </div>
-                  </>
-                );
-              })()}
-            </motion.article>
-          </>
-        )}
-      </AnimatePresence>
+        </>
+      )}
     </div>
   );
 }

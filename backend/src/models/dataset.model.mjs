@@ -13,6 +13,7 @@ const emptyDataset = () => ({
 });
 
 export function createDatasetModel(db) {
+  let transactionDepth = 0;
   const initialize = () => db.prepare('INSERT OR IGNORE INTO state VALUES (1, ?)').run(JSON.stringify(emptyDataset()));
 
   return {
@@ -32,16 +33,34 @@ export function createDatasetModel(db) {
       return db.prepare('UPDATE state SET document=? WHERE id=1').run(JSON.stringify(dataset));
     },
     ownerId(entityId) {
+      if (!entityId || typeof entityId !== 'string') return undefined;
       return db.prepare('SELECT user_id FROM owners WHERE entity_id=?').get(entityId)?.user_id;
     },
     assignOwner(entityId, userId) {
-      return db.prepare('INSERT INTO owners VALUES (?, ?)').run(entityId, userId);
+      return db.prepare('INSERT INTO owners VALUES (?, ?) ON CONFLICT(entity_id) DO UPDATE SET user_id=excluded.user_id').run(entityId, userId);
     },
     deleteOwner(entityId) {
       return db.prepare('DELETE FROM owners WHERE entity_id=?').run(entityId);
     },
     transaction(operation) {
+      if (transactionDepth > 0) {
+        const savepoint = `dataset_operation_${transactionDepth}`;
+        db.exec(`SAVEPOINT ${savepoint}`);
+        transactionDepth++;
+        try {
+          const result = operation();
+          db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+          return result;
+        } catch (error) {
+          db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+          throw error;
+        } finally {
+          transactionDepth--;
+        }
+      }
       db.exec('BEGIN IMMEDIATE');
+      transactionDepth++;
       try {
         const result = operation();
         db.exec('COMMIT');
@@ -49,6 +68,8 @@ export function createDatasetModel(db) {
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;
+      } finally {
+        transactionDepth--;
       }
     },
   };

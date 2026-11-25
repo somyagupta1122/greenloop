@@ -37,7 +37,6 @@ export interface NablPartnerLab {
   address: string;
   turnaroundDays: number;
   pickupFeeRupees: number;
-  phone: string;
   testedDisciplines: string[];
 }
 
@@ -50,7 +49,6 @@ export const NABL_PARTNER_LABS: NablPartnerLab[] = [
     address: '19, University Road, Delhi-110007',
     turnaroundDays: 2,
     pickupFeeRupees: 800,
-    phone: '+91 11 2766 7983',
     testedDisciplines: [
       'IS 1786:2008 High-Strength Rebar Mechanicals',
       'IS 1608 Universal Tensile Testing (UTM)',
@@ -66,7 +64,6 @@ export const NABL_PARTNER_LABS: NablPartnerLab[] = [
     address: 'Kamla Nehru Nagar, Ghaziabad, UP-201002 (Govt. of India, Ministry of Consumer Affairs)',
     turnaroundDays: 3,
     pickupFeeRupees: 800,
-    phone: '+91 120 278 9801',
     testedDisciplines: [
       'IS 1786 Structural Steel Rebar',
       'IS 383:2016 Recycled Concrete Aggregates',
@@ -82,7 +79,6 @@ export const NABL_PARTNER_LABS: NablPartnerLab[] = [
     address: 'E-41, Okhla Industrial Area Phase-II, New Delhi-110020',
     turnaroundDays: 2,
     pickupFeeRupees: 800,
-    phone: '+91 11 4052 4470',
     testedDisciplines: [
       'Universal Testing Machine (UTM) Tensile & Yield',
       'Direct-Reading Optical Emission Spectrometer (OES)',
@@ -98,7 +94,7 @@ export interface NablLabTestSample {
   sampleDescription: string;
   collectedAt: string;
   technicianName: string;
-  technicianPhone: string;
+  technicianPhone?: string;
   chainOfCustodyBarcode: string;
   siteLocation: string;
 }
@@ -378,7 +374,6 @@ export function createSamplePickupBooking(input: {
     sampleDescription,
     collectedAt: new Date().toISOString(),
     technicianName: 'Sanjay Verma, Field Quality Technician',
-    technicianPhone: '+91 98112 44781',
     chainOfCustodyBarcode: barcode,
     siteLocation: input.siteLocation,
   };

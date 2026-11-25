@@ -33,6 +33,8 @@ export interface GreenLoopStoreValue {
   updateDemandAction: (id: string, input: DemandUpdate) => Promise<boolean>;
   deleteDemandAction: (id: string) => Promise<boolean>;
   addDemandAction: AddDemandAction;
+  createMaterialSearchRequestAction: (input: { query: string; location: string; materialType?: string }) => Promise<DemandRecord | null>;
+  shareMaterialRequestPassportAction: (demandId: string, passportId: string) => Promise<boolean>;
   saveDemandDraftAction: AddDemandAction;
   deleteDemandDraftAction: (demandId: string) => Promise<boolean>;
   addProjectAction: AddProjectAction;
