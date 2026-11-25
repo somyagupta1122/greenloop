@@ -7,7 +7,6 @@ import "./import-public-site.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const envFile = resolve(root, ".env");
 const backendArgs = [
-  "--watch",
   ...(existsSync(envFile) ? [`--env-file=${envFile}`] : []),
   resolve(root, "backend/src/server.mjs"),
 ];

@@ -4,6 +4,7 @@ import { requireThat } from '../validation.mjs';
 const now = () => new Date().toISOString();
 
 export function createPaymentService({ paymentModel, provider, datasetModel, monetizationModel, monetizationService, runWebhook = operation => operation() }) {
+  let dealPaymentHandler;
   const deliver = (event, signature) => runWebhook(() => processWebhook(Buffer.from(JSON.stringify(event)), signature));
 
   const processWebhook = (rawBody, signature) => {
@@ -19,9 +20,14 @@ export function createPaymentService({ paymentModel, provider, datasetModel, mon
       const updateAt = now();
       if (event.type === 'payment.captured' || event.type === 'payment.failed') {
         if (event.amountMinor !== attempt.amountMinor || attempt.paymentStatus !== 'pending') return { ignored: true };
-        paymentModel.update(attempt.attemptId, { payment_status: event.type === 'payment.captured' ? 'paid' : 'failed', updated_at: updateAt, ...(event.type === 'payment.captured' ? { paid_at: event.occurredAt ?? updateAt } : {}) });
+        const paymentStatus = event.type === 'payment.captured' ? 'paid' : 'failed';
+        paymentModel.update(attempt.attemptId, { payment_status: paymentStatus, updated_at: updateAt, ...(event.type === 'payment.captured' ? { paid_at: event.occurredAt ?? updateAt } : {}) });
+        const dealUpdate = dealPaymentHandler?.({ bookingId: attempt.bookingId, paymentStatus });
         // Delivery may be verified before payment when dispatch happens first.
         if (event.type === 'payment.captured') service.afterVerification(datasetModel.load(), attempt.bookingId);
+        if (dealUpdate && typeof dealUpdate.then === 'function') {
+          return dealUpdate.then(() => ({ processed: true }));
+        }
       } else if (event.type === 'refund.processed' || event.type === 'refund.failed') {
         if (event.amountMinor !== attempt.refundAmountMinor || attempt.refundStatus !== 'pending') return { ignored: true };
         paymentModel.update(attempt.attemptId, { refund_status: event.type === 'refund.processed' ? 'refunded' : 'failed', updated_at: updateAt });
@@ -208,6 +214,9 @@ export function createPaymentService({ paymentModel, provider, datasetModel, mon
       requireThat(false, 'Payment session not found.', 404);
     },
     recordWebhook: processWebhook,
+    setDealPaymentHandler(handler) {
+      dealPaymentHandler = handler;
+    },
   };
   return service;
 }

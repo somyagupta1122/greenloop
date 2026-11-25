@@ -1,4 +1,4 @@
-﻿import PageMeta from "@/components/common/PageMeta";
+import PageMeta from "@/components/common/PageMeta";
 import Input from "@/components/form/input/InputField";
 import Label from "@/components/form/Label";
 import type { Role, User } from "@/context/AuthContext.helpers";
@@ -35,7 +35,7 @@ function OnboardingForm({ user }: { user: User }) {
     try {
       const homeRole = user.activeWorkspace && roles.includes(user.activeWorkspace) ? user.activeWorkspace : roles[0];
       if (!await updateUser({ organization: orgName.trim() || user.organization, location: location.trim(), vat: vat.trim(), workspaces: roles, activeWorkspace: homeRole })) return;
-      navigate("/app");
+      navigate(homeRole === "receiver" ? "/app/receiver/overview" : "/app/explore");
     } finally {
       submitting.current = false;
       setSaving(false);

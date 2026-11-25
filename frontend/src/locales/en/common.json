@@ -206,7 +206,7 @@
       "pro": "pro"
     },
     "items": {
-      "negotiationChat": "Negotiation chat",
+      "negotiationChat": "Offers & negotiations",
       "explore": "Home",
       "assistant": "AI Copilot",
       "dashboard": "Dashboard",
@@ -362,7 +362,7 @@
   },
   "acceptedOrders": {"awaitingSchedule":"Awaiting schedule","receiverHint":"Offer accepted. Choose receiving capacity to confirm the booking.","providerHint":"Offer accepted. The receiver is arranging a receiving slot.","chooseSlot":"Receiving slot","schedule":"Confirm booking","receivingPlan":"Set receiving plan","failed":"Could not confirm the booking. Check current capacity and try again."},
   "negotiationChat": {
-    "open": "Negotiation chat",
+    "open": "Offers & negotiations",
     "sending": "Sending…",
     "failed": "Message could not be sent. Your draft is saved here; try again.",
     "closed": "This conversation is closed. You can still read previous messages.",
@@ -370,11 +370,11 @@
     "accepted": "Offer accepted."
   },
   "negotiationInbox": {
-    "subtitle": "Messages and negotiations with your providers or receivers.",
-    "empty": "No conversations yet. Chats appear here when an offer is sent for a request.",
+    "subtitle": "Review versioned offers and their current status.",
+    "empty": "No offers yet. Offers and counter-offers appear here.",
     "viewOffers": "View offers",
     "unread": "{{count}} unread",
-    "openConversation": "Open chat and negotiate",
-    "back": "Back to chats"
+    "openConversation": "Review offer",
+    "back": "Back to offers"
   }
 }

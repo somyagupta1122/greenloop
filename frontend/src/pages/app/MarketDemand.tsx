@@ -12,6 +12,7 @@ import { useAuth } from "@/context/AuthContext.helpers";
 import { contextualMatch } from "@shared/domain/capacity";
 import type { MaterialTypeKey } from "@shared/domain/types";
 import { useGreenLoopStore } from "@/store/GreenLoopStore.helpers";
+import { api } from "@/lib/api";
 import { cn, formatDate, formatINR, formatINRPerT, materialTypeLabel } from "@/utils";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
@@ -211,27 +212,44 @@ export default function MarketDemand() {
     event.preventDefault();
     if (isSubmittingOffer) return;
     const quantity = Number(offerQuantity);
+    const pricePerT = Number(offerPricePerT);
     const passport = dataset.materials.find((item) => item.id === selectedPassportId);
     const demand = dataset.demands.find((item) => item.id === selectedDemandId);
+    const structured = passport?.allowNegotiation !== false && !passport?.isQuickPublished;
     const committedT = dataset.bookings.filter((booking) => booking.materialId === selectedPassportId && booking.status !== "cancelled")
       .reduce((total, booking) => total + booking.tonnesT, 0);
     const availableT = Math.max(0, (passport?.quantityT ?? 0) - committedT);
-    if (!passport || !demand || !Number.isFinite(quantity) || quantity <= 0 || quantity > availableT) {
-      setOfferError("Choose a passport and offer a positive quantity within its available amount.");
+    if (!passport || !demand || !Number.isFinite(quantity) || quantity <= 0 || quantity > availableT ||
+      (structured && !(pricePerT > 0)) || (!structured && offerPricePerT !== "" && !(pricePerT > 0))) {
+      setOfferError("Choose a passport and enter a valid quantity and price within the available amount.");
+      return;
+    }
+    if (passport.isQuickPublished) {
+      setOfferError("Quick Publish material must be purchased through its existing checkout flow.");
       return;
     }
     setOfferError("");
     setIsSubmittingOffer(true);
     try {
-      const saved = await addOfferAction({
-        demandId: demand.id,
-        providerId,
-        passportId: selectedPassportId,
-        offeredQuantityT: quantity,
-        ...(offerPricePerT !== "" ? { pricePerT: Number(offerPricePerT) } : {}),
-      });
-      
-      if (!saved) return;
+      if (structured) {
+        await api("/offers", "POST", {
+          demandId: demand.id,
+          passportId: selectedPassportId,
+          quantityT: quantity,
+          pricePerT,
+          destination: demand.location,
+          deliveryDate: demand.period,
+        });
+      } else {
+        const saved = await addOfferAction({
+          demandId: demand.id,
+          providerId,
+          passportId: selectedPassportId,
+          offeredQuantityT: quantity,
+          ...(offerPricePerT !== "" ? { pricePerT } : {}),
+        });
+        if (!saved) return;
+      }
       setSelectedDemandId(null);
       setSelectedPassportId("");
       setOfferQuantity("");
@@ -739,8 +757,8 @@ export default function MarketDemand() {
                             })()} className="mt-1 block h-10 w-full rounded-lg border border-[#dcded7] bg-white px-3 text-sm text-[#26362c] outline-none focus:border-[#64866d] focus:ring-2 focus:ring-[#64866d]/15 dark:border-steel-700 dark:bg-[#17251d] dark:text-white" />
                           </div>
                           <div className="max-w-xs">
-                            <label htmlFor={`offer-price-${demand.id}`} className="block text-sm font-semibold text-[#526158] dark:text-gray-300">Price per tonne (₹, optional)</label>
-                            <input id={`offer-price-${demand.id}`} type="number" min="0.01" step="0.01" value={offerPricePerT} onChange={(event) => setOfferPricePerT(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-[#dcded7] bg-white px-3 text-sm text-[#26362c] outline-none focus:border-[#64866d] focus:ring-2 focus:ring-[#64866d]/15 dark:border-steel-700 dark:bg-[#17251d] dark:text-white" />
+                            <label htmlFor={`offer-price-${demand.id}`} className="block text-sm font-semibold text-[#526158] dark:text-gray-300">Price per tonne (₹)</label>
+                            <input id={`offer-price-${demand.id}`} type="number" min="0.01" step="0.01" required value={offerPricePerT} onChange={(event) => setOfferPricePerT(event.target.value)} className="mt-1 block h-10 w-full rounded-lg border border-[#dcded7] bg-white px-3 text-sm text-[#26362c] outline-none focus:border-[#64866d] focus:ring-2 focus:ring-[#64866d]/15 dark:border-steel-700 dark:bg-[#17251d] dark:text-white" />
                             {offerPricePerT !== "" && offerQuantity !== "" && <p className="mt-1 text-xs text-[#667168] dark:text-gray-400">{formatINRPerT(Number(offerPricePerT))} × {Number(offerQuantity).toLocaleString("en-IN")} t = <strong>{formatINR(Number(offerPricePerT) * Number(offerQuantity))}</strong></p>}
                           </div>
                           {offerError && <p role="alert" className="text-sm text-error-500">{offerError}</p>}

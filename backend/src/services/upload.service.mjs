@@ -24,20 +24,27 @@ export function createUploadService({ uploadModel, datasetService, datasetModel 
     get(user, id) {
       const upload = uploadModel.findById(id);
       requireThat(upload, 'File not found.', 404);
-      if (upload.user_id === user.id) return upload;
+      if (user && upload.user_id === user.id) return upload;
       const ref = `/api/uploads/${upload.id}`;
       if (datasetModel?.load) {
         const full = datasetModel.load();
         const onActiveMaterial = (full.materials ?? []).some(
-          m => !m.archivedAt && m.listingStatus !== 'archived' && (m.evidence ?? []).some(e => e.ref === ref)
+          m => !m.archivedAt && m.listingStatus !== 'archived' && (
+            (m.evidence ?? []).some(e => e.ref === ref) ||
+            m.coverImage === ref || m.image === ref || m.photoUrl === ref
+          )
         );
         if (onActiveMaterial) return upload;
       }
-      const dataset = datasetService.getVisibleDataset(user);
-      const isVisible = [...(dataset.materials ?? []), ...(dataset.providerListings ?? []), ...(dataset.verifications ?? [])].some(
-        item => (item.evidence ?? []).some(evidence => evidence.ref === ref)
-      );
-      requireThat(isVisible, 'You do not have access to this file.', 403);
+      if (user) {
+        const dataset = datasetService.getVisibleDataset(user);
+        const isVisible = [...(dataset.materials ?? []), ...(dataset.providerListings ?? []), ...(dataset.verifications ?? [])].some(
+          item => (item.evidence ?? []).some(evidence => evidence.ref === ref) ||
+            item.coverImage === ref || item.image === ref || item.photoUrl === ref
+        );
+        if (isVisible) return upload;
+      }
+      requireThat(false, 'You do not have access to this file.', 403);
       return upload;
     },
   };

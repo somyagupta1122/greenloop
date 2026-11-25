@@ -197,9 +197,13 @@ export default function ReceiverCheckoutModal({
               setTxReference(data.session.transactionReference || attempt.providerReference || "UPI-GL-CONFIRMED");
               setCurrentAttempt((prev) => (prev ? { ...prev, paymentStatus: "paid" } : null));
               setStep("success");
+              const paidAttempt: BookingPayment = { ...attempt, paymentStatus: "paid" };
               if (onPaymentSuccess) {
-                onPaymentSuccess({ ...attempt, paymentStatus: "paid" }, bookingToPay.id);
+                onPaymentSuccess(paidAttempt, bookingToPay.id);
               }
+              window.dispatchEvent(new CustomEvent("greenloop:payment-completed", {
+                detail: { payment: paidAttempt, bookingId: bookingToPay.id }
+              }));
             } else if (data.session.status === "failed") {
               stopPolling();
               setStep("failed");
@@ -248,9 +252,13 @@ export default function ReceiverCheckoutModal({
         setCurrentAttempt((prev) => (prev ? { ...prev, paymentStatus: "paid" } : null));
         setStep("success");
         const bId = activeBooking?.id || initialBooking?.id;
+        const paidAttempt: BookingPayment = { ...(currentAttempt as BookingPayment), paymentStatus: "paid" };
         if (onPaymentSuccess && bId) {
-          onPaymentSuccess({ ...(currentAttempt as BookingPayment), paymentStatus: "paid" }, bId);
+          onPaymentSuccess(paidAttempt, bId);
         }
+        window.dispatchEvent(new CustomEvent("greenloop:payment-completed", {
+          detail: { payment: paidAttempt, bookingId: bId }
+        }));
       } else {
         throw new Error(data?.error || "Payment approval failed.");
       }
@@ -262,14 +270,7 @@ export default function ReceiverCheckoutModal({
     }
   }, [currentAttempt, approving, stopPolling, activeBooking, initialBooking, onPaymentSuccess]);
 
-  // Auto-accept demo payment after displaying QR code for 3.5s so user sees QR then gets accepted
-  useEffect(() => {
-    if (step !== "qr" || !currentAttempt?.providerReference) return;
-    const timer = setTimeout(() => {
-      void handleApprovePayment();
-    }, 3500);
-    return () => clearTimeout(timer);
-  }, [step, currentAttempt?.providerReference, handleApprovePayment]);
+  // Listen for mobile approval via real-time polling (or manual authorization click)
 
   // Effect to trigger session creation when modal opens
   useEffect(() => {
@@ -552,7 +553,7 @@ export default function ReceiverCheckoutModal({
                     <span className="font-medium">
                       {approving
                         ? "Verifying payment with bank & securing escrow…"
-                        : "Waiting for approval on phone · Auto-accepting demo…"}
+                        : "Waiting for scan & approval on phone or click Authorize below"}
                     </span>
                   </div>
 

@@ -24,4 +24,5 @@ export { ReactComponent as HeadphoneAltIcon } from "./headphone-alt.svg?react";
 export { ReactComponent as SettingsAltIcon } from "./settings-alt.svg?react";
 export { ReactComponent as MapIcon } from "./map-icon.svg?react";
 export { ReactComponent as SearchIcon } from "./search.svg?react";
+export { ReactComponent as ShoppingCartIcon } from "./shopping-cart.svg?react";
 export { ReactComponent as UsFlagIcon } from "./flag-us.svg?react";

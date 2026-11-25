@@ -1,6 +1,6 @@
 import OneSnapWeighbridgeCard from "@/components/greenloop/OneSnapWeighbridgeCard";
 import WhatsAppSimulatorModal from "@/components/greenloop/WhatsAppSimulatorModal";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router";
 import ReceiverCheckoutModal from "./ReceiverCheckoutModal";
 import { TwoStageEscrowCard } from "./TwoStageEscrowCard";
@@ -97,8 +97,33 @@ export default function OrderDedicatedDetails({
   const isVerified = verification && ["verified", "rejected"].includes(verification.status);
 
   const allPayments = (dataset.payments || []).filter((p) => p.bookingId === booking.id);
-  const payment: BookingPayment | undefined = allPayments[0];
-  const isPaid = payment?.paymentStatus === "paid" || payment?.paymentStatus === "adjustment";
+  const matchedPayment: BookingPayment | undefined =
+    allPayments.find((p) => p.paymentStatus === "paid" || p.paymentStatus === "adjustment") || allPayments[0];
+
+  const [localPayment, setLocalPayment] = useState<BookingPayment | undefined>(matchedPayment);
+
+  useEffect(() => {
+    if (matchedPayment) {
+      setLocalPayment(matchedPayment);
+    }
+  }, [matchedPayment]);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const customEvent = e as CustomEvent<{ payment?: BookingPayment; bookingId?: string }>;
+      if (customEvent.detail?.bookingId === booking.id && customEvent.detail?.payment) {
+        setLocalPayment(customEvent.detail.payment);
+      }
+    };
+    window.addEventListener("greenloop:payment-completed", handler);
+    return () => window.removeEventListener("greenloop:payment-completed", handler);
+  }, [booking.id]);
+
+  const payment: BookingPayment | undefined = localPayment || matchedPayment;
+  const isPaid =
+    payment?.paymentStatus === "paid" ||
+    payment?.paymentStatus === "adjustment" ||
+    (booking as unknown as { paymentStatus?: string })?.paymentStatus === "paid";
   const isSettled = payment?.payoutStatus === "settled";
 
   // Scheduled date display
@@ -682,36 +707,41 @@ export default function OrderDedicatedDetails({
               🚚 Transporter / Driver View (Zero App Install)
             </h4>
             <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5 max-w-xl">
-              Send this token-authenticated link to the truck driver via SMS or WhatsApp. The driver opens it in their mobile browser to view pickup/drop GPS coordinates in Google Maps and snaps the Dharam Kanta weighbridge ticket to release escrow.
+              A signed, time-limited pickup link is issued only after payment is verified. Share it with the assigned driver for pickup confirmation and delivery details.
             </p>
+            {booking.transportRequestId && (
+              <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+                Transport request: <span className="font-mono font-semibold">{booking.transportRequestId}</span>
+              </p>
+            )}
+            {booking.pickupToken ? (
+              <p className="mt-2 break-all rounded-lg border border-emerald-200 bg-white/80 p-2 font-mono text-[10px] text-gray-700 dark:border-emerald-900 dark:bg-[#132219] dark:text-gray-200">
+                Pickup token · expires {booking.pickupTokenExpiresAt ? new Date(booking.pickupTokenExpiresAt).toLocaleString() : "in 7 days"}
+                <br />{booking.pickupToken}
+              </p>
+            ) : (
+              <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+                The pickup token becomes available after successful payment.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              id="test-automated-whatsapp-btn"
-              onClick={() => setShowWhatsAppModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold shadow-xs transition"
-            >
-              <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-              </svg>
-              <span>📲 Automated WhatsApp (Free)</span>
-            </button>
-
-            <Link
-              to={`/t/${booking.id}`}
-              target="_blank"
-              id="open-driver-view-btn"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 px-3.5 py-2 text-xs font-bold text-gray-700 shadow-2xs dark:border-steel-700 dark:bg-steel-800 dark:text-gray-200 dark:hover:bg-steel-700 transition"
-            >
-              <span>📱 Open Driver View</span>
-              <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                <polyline points="15 3 21 3 21 9" />
-                <line x1="10" y1="14" x2="21" y2="3" />
-              </svg>
-            </Link>
+            {booking.pickupToken && (
+              <Link
+                to={`/t/${encodeURIComponent(booking.pickupToken)}`}
+                target="_blank"
+                id="open-driver-view-btn"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 px-3.5 py-2 text-xs font-bold text-gray-700 shadow-2xs dark:border-steel-700 dark:bg-steel-800 dark:text-gray-200 dark:hover:bg-steel-700 transition"
+              >
+                <span>📱 Open Driver View</span>
+                <svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -963,6 +993,7 @@ export default function OrderDedicatedDetails({
           agreedPricePerT={unitPrice}
           existingPayment={payment}
           onPaymentSuccess={(p, bId) => {
+            setLocalPayment(p);
             if (onPaymentSuccess) onPaymentSuccess(p, bId);
           }}
         />
@@ -1145,22 +1176,24 @@ export default function OrderDedicatedDetails({
       )}
 
       {/* Free Automated WhatsApp Dispatch & Live Simulator Modal */}
-      <WhatsAppSimulatorModal
-        isOpen={showWhatsAppModal}
-        onClose={() => setShowWhatsAppModal(false)}
-        payload={{
-          bookingId: booking.id,
-          materialName: material?.name || "Salvaged Material",
-          quantityTonnes: booking.tonnesT || 10,
-          pickupLocation: project?.location || "Demolition Site, Okhla",
-          dropLocation: receiverFacility?.location || "Receiving Facility, Noida",
-          pickupToken: `DRV-PICKUP-${booking.id.replace(/[^a-zA-Z0-9]/g, "").slice(-4).toUpperCase() || "8142"}`,
-          magicLinkUrl: `${window.location.origin}/t/${booking.id}`,
-          dharamKantaStation: "Shree Ganesh Dharam Kanta, Sector 62, Noida",
-          curfewStatusText: "Delhi Night Window (11:00 PM – 06:30 AM)",
-          eccTaxPaidText: "₹1,400 (Paid by GreenLoop Escrow)",
-        }}
-      />
+      {booking.pickupToken && (
+        <WhatsAppSimulatorModal
+          isOpen={showWhatsAppModal}
+          onClose={() => setShowWhatsAppModal(false)}
+          payload={{
+            bookingId: booking.id,
+            materialName: material?.name || "Salvaged Material",
+            quantityTonnes: booking.tonnesT || 10,
+            pickupLocation: project?.location || "Demolition Site, Okhla",
+            dropLocation: receiverFacility?.location || "Receiving Facility, Noida",
+            pickupToken: booking.pickupToken,
+            magicLinkUrl: `${window.location.origin}/t/${encodeURIComponent(booking.pickupToken)}`,
+            dharamKantaStation: "Shree Ganesh Dharam Kanta, Sector 62, Noida",
+            curfewStatusText: "Delhi Night Window (11:00 PM – 06:30 AM)",
+            eccTaxPaidText: "₹1,400 (Paid by GreenLoop Escrow)",
+          }}
+        />
+      )}
     </div>
   );
 }

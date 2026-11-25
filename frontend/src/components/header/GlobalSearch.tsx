@@ -35,6 +35,23 @@ export default function GlobalSearch({ open, onClose }: { open: boolean; onClose
     const q = query.trim().toLowerCase();
     if (!q) return [];
     const out: { group: string; label: string; hint: string; to: string; state?: Record<string, string> }[] = [];
+    const isReceiver = user?.activeWorkspace === "receiver";
+
+    if (isReceiver && dataset.providerListings) {
+      for (const l of dataset.providerListings) {
+        const name = (l.name || l.materialType || "").toLowerCase();
+        const loc = (l.location || "").toLowerCase();
+        if (name.includes(q) || loc.includes(q) || l.materialId.toLowerCase().includes(q)) {
+          out.push({
+            group: "Material Passports",
+            label: `${l.name || l.materialType} · ${l.availableT} t`,
+            hint: `${l.location} · ₹${(l.pricePerT || 42000).toLocaleString("en-IN")}`,
+            to: `/app/receiver/overview?passport=${encodeURIComponent(l.materialId)}`,
+          });
+        }
+      }
+    }
+
     for (const p of dataset.projects) {
       if (p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)) {
         out.push({ group: "Projects", label: p.name, hint: p.id, to: `/app/projects/${p.id}` });
@@ -42,7 +59,12 @@ export default function GlobalSearch({ open, onClose }: { open: boolean; onClose
     }
     for (const m of dataset.materials) {
       if (m.id.toLowerCase().includes(q) || m.type.includes(q)) {
-        out.push({ group: "Materials", label: `${m.type} · ${m.quantityT.toFixed(1)} t`, hint: m.id, to: `/app/materials/${m.id}` });
+        out.push({
+          group: "Materials",
+          label: `${m.type} · ${m.quantityT.toFixed(1)} t`,
+          hint: m.id,
+          to: isReceiver ? `/app/receiver/overview?passport=${encodeURIComponent(m.id)}` : `/app/materials/${m.id}`,
+        });
       }
     }
     for (const r of dataset.receivers) {
@@ -52,7 +74,6 @@ export default function GlobalSearch({ open, onClose }: { open: boolean; onClose
     }
     const dispatchedKinds = new Set(dataset.events.filter((e) => e.kind === "load.dispatched").flatMap((e) => e.subjectIds));
     const verifiedBookingIds = new Set(dataset.verifications.map((v) => v.bookingId));
-    const isReceiver = user?.activeWorkspace === "receiver";
     for (const b of dataset.bookings) {
       if (b.id.toLowerCase().includes(q) || (b.loadRef ?? "").toLowerCase().includes(q)) {
         const detail = isReceiver && dispatchedKinds.has(b.id) && !verifiedBookingIds.has(b.id)
@@ -98,9 +119,14 @@ export default function GlobalSearch({ open, onClose }: { open: boolean; onClose
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") onClose();
-                  if (e.key === "Enter" && results[0]) {
-                    navigate(results[0].to, { state: results[0].state });
-                    onClose();
+                  if (e.key === "Enter") {
+                    if (results[0]) {
+                      navigate(results[0].to, { state: results[0].state });
+                      onClose();
+                    } else if (user?.activeWorkspace === "receiver" && query.trim()) {
+                      navigate(`/app/receiver/overview?q=${encodeURIComponent(query.trim())}`);
+                      onClose();
+                    }
                   }
                 }}
                 placeholder="Search projects, materials, receivers, bookings…"

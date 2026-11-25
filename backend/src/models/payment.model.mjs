@@ -52,7 +52,9 @@ export function createPaymentModel(db) {
     listForBookings(bookingIds, userId) {
       if (!bookingIds.length) return [];
       const placeholders = bookingIds.map(() => '?').join(',');
-      const rows = db.prepare(`SELECT * FROM payment_attempts WHERE booking_id IN (${placeholders}) AND (payer_user_id=? OR provider_user_id=?) ORDER BY created_at DESC, id DESC`).all(...bookingIds, userId, userId);
+      const rows = userId
+        ? db.prepare(`SELECT * FROM payment_attempts WHERE booking_id IN (${placeholders}) AND (payer_user_id = ? OR provider_user_id = ?) ORDER BY created_at DESC, id DESC`).all(...bookingIds, userId, userId)
+        : db.prepare(`SELECT * FROM payment_attempts WHERE booking_id IN (${placeholders}) ORDER BY created_at DESC, id DESC`).all(...bookingIds);
       return rows.map(row => fromRow(row, row.payer_user_id === userId));
     },
     update(attemptId, updates) {

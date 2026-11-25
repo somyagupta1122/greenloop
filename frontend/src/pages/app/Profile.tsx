@@ -15,7 +15,6 @@ export default function Profile() {
     fullName: user?.name || "",
     companyName: user?.organization || "",
     email: user?.email || "",
-    phone: user?.phone || "",
     location: user?.location || "",
     vat: user?.vat || "",
   }));
@@ -34,7 +33,6 @@ export default function Profile() {
     const saved = await updateUser({
       name: formData.fullName.trim(),
       organization: formData.companyName.trim(),
-      phone: formData.phone.trim(),
       location: formData.location.trim(),
       vat: formData.vat.trim(),
     });
@@ -141,10 +139,6 @@ export default function Profile() {
                     className={`${inputClass} cursor-not-allowed bg-steel-50 text-steel-600 dark:bg-white/[0.03] dark:text-gray-400`}
                   />
                   <p id="account-email-note" className="mt-1 text-xs text-steel-500 dark:text-steel-400">Email is the sign-in identifier for your account.</p>
-                </ProfileField>
-
-                <ProfileField id="profile-phone" label="Phone Number">
-                  <input id="profile-phone" type="tel" name="phone" value={formData.phone} onChange={handleChange} className={inputClass} />
                 </ProfileField>
               </div>
 

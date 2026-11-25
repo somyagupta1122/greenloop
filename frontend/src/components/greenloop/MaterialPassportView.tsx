@@ -16,14 +16,7 @@ import NablCertificationCard from "@/components/greenloop/NablCertificationCard"
 import NablLabCertificationModal from "@/components/greenloop/NablLabCertificationModal";
 import AllocateSurplusModal from "@/components/greenloop/AllocateSurplusModal";
 import { Modal } from "@/components/ui/modal";
-
-const COMMERCIAL_STIPULATIONS = [
-  "Payment: 30 days net",
-  "NABL certified lab report required",
-  "Staged dispatch across 2 weeks",
-  "Moisture content < 5%",
-  "Weighbridge slip on delivery",
-];
+import { ShoppingCartIcon } from "@/icons";
 
 export interface MaterialPassportViewProps {
   material: MaterialPassport;
@@ -46,9 +39,12 @@ export default function MaterialPassportView({
   onRequestMaterial,
   onNegotiateTerms,
 }: MaterialPassportViewProps) {
+  void onRequestMaterial;
+  void onNegotiateTerms;
   const { dataset, deleteMaterialAction, updateMaterialAction, setMaterialListingStatusAction, addDemandAction, requestCapacityAction } = useGreenLoopStore();
-  const { user } = useAuth();
+  void addDemandAction;
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   // Accordion open/closed state (Key Information open by default)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
@@ -98,14 +94,84 @@ export default function MaterialPassportView({
 
   // Commercial Terms Negotiation state
   const [showNegotiateModal, setShowNegotiateModal] = useState(false);
+  const [negotiationModalMode, setNegotiationModalMode] = useState<"accept_price" | "make_offer">("make_offer");
   const [negotiateQuantity, setNegotiateQuantity] = useState<string>("");
   const [negotiatePrice, setNegotiatePrice] = useState<string>("");
   const [negotiateDate, setNegotiateDate] = useState<string>("");
   const [negotiateDestination, setNegotiateDestination] = useState<string>("");
   const [negotiateNotes, setNegotiateNotes] = useState<string>("");
   const [isSubmittingNegotiation, setIsSubmittingNegotiation] = useState(false);
-  const [negotiationSuccess, setNegotiationSuccess] = useState<{ demandId: string } | null>(null);
+  const [negotiationSuccess, setNegotiationSuccess] = useState<{ demandId: string; offerId?: string } | null>(null);
   const [negotiationError, setNegotiationError] = useState("");
+
+  const handleOpenAcceptListedPrice = () => {
+    if (!material) return;
+    setNegotiationModalMode("accept_price");
+    const avail = Number(material.available_qty ?? material.quantityT ?? 10);
+    setNegotiateQuantity(String(Math.min(10, avail || 1)));
+    setNegotiatePrice(String(material.pricePerT || 0));
+    setNegotiateDate(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    setNegotiateDestination(user?.location || user?.organization || "Receiving Yard · Delhi NCR");
+    setNegotiateNotes("");
+    setNegotiationError("");
+    setNegotiationSuccess(null);
+    setShowNegotiateModal(true);
+  };
+
+  const handleOpenMakeOffer = () => {
+    if (!material) return;
+    setNegotiationModalMode("make_offer");
+    const avail = Number(material.available_qty ?? material.quantityT ?? 10);
+    setNegotiateQuantity(String(Math.min(10, avail || 1)));
+    setNegotiatePrice(material.pricePerT ? String(Math.round(material.pricePerT * 0.95)) : "");
+    setNegotiateDate(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    setNegotiateDestination(user?.location || user?.organization || "Receiving Yard · Delhi NCR");
+    setNegotiateNotes("");
+    setNegotiationError("");
+    setNegotiationSuccess(null);
+    setShowNegotiateModal(true);
+  };
+
+  // Quick Publish Purchasing State
+  const [purchaseQuantity, setPurchaseQuantity] = useState<number>(1);
+  const [addingToCart, setAddingToCart] = useState(false);
+  const [cartToast, setCartToast] = useState<{ show: boolean; message: string; quantity: number } | null>(null);
+
+  async function handleAddToCart() {
+    if (!material) return;
+    const available = Number(material.available_qty ?? material.quantityT ?? 1);
+    if (purchaseQuantity <= 0 || purchaseQuantity > available) {
+      alert(`Please select a valid quantity between 1 and ${available} tonnes.`);
+      return;
+    }
+    setAddingToCart(true);
+    try {
+      await api("/cart/items", "POST", {
+        passportId: material.id,
+        quantityT: purchaseQuantity,
+      });
+      window.dispatchEvent(new Event("greenloop:cart-updated"));
+      setCartToast({
+        show: true,
+        message: `${purchaseQuantity} tonnes of ${material.name || materialTypeLabel(material.type)} added to your cart.`,
+        quantity: purchaseQuantity,
+      });
+      setTimeout(() => {
+        setCartToast((prev) => (prev?.quantity === purchaseQuantity ? null : prev));
+      }, 5000);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to add item to cart.");
+    } finally {
+      setAddingToCart(false);
+    }
+  }
+
+  function handleBuyNow() {
+    if (!material) return;
+    const available = Number(material.available_qty ?? material.quantityT ?? 1);
+    const qty = Math.max(1, Math.min(purchaseQuantity, available));
+    navigate(`/app/receiver/checkout?mode=buy_now&passportId=${encodeURIComponent(material.id)}&quantityT=${qty}`);
+  }
 
   useEffect(() => {
     if (material) {
@@ -132,52 +198,46 @@ export default function MaterialPassportView({
     }
   }, [material, user]);
 
-  const toggleStipulation = (stip: string) => {
-    if (negotiateNotes.includes(stip)) {
-      setNegotiateNotes((prev) => prev.replace(stip, "").replace(/\n\n+/g, "\n").trim());
-    } else {
-      setNegotiateNotes((prev) => (prev ? `${prev.trim()}\n• ${stip}` : `• ${stip}`));
-    }
-  };
-
   const handleNegotiateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!material) return;
     const qty = parseFloat(negotiateQuantity);
     const price = parseFloat(negotiatePrice);
+    const available = Number(material.available_qty ?? material.quantityT ?? 9999);
     if (!qty || qty <= 0) {
       setNegotiationError("Please enter a valid target quantity.");
+      return;
+    }
+    if (qty > available) {
+      setNegotiationError(`Quantity cannot exceed available inventory of ${available} tonnes.`);
       return;
     }
     if (isNaN(price) || price < 0) {
       setNegotiationError("Please enter a valid target price.");
       return;
     }
-    if (!negotiateDestination.trim()) {
-      setNegotiationError("Please specify a receiving destination.");
-      return;
-    }
 
     setIsSubmittingNegotiation(true);
     setNegotiationError("");
     try {
-      const demand = await addDemandAction({
-        receiverId: user?.receiverId,
-        materialType: material.type,
-        requiredT: qty,
-        budgetPerT: price,
-        period: negotiateDate || new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
-        location: negotiateDestination.trim(),
-        notes: [
-          `[Commercial Terms Proposal for ${material.id}]`,
-          negotiatePrice ? `Target Price: ₹${price.toLocaleString("en-IN")}/tonne` : "",
-          negotiateNotes.trim(),
-        ].filter(Boolean).join("\n"),
-        targetMaterialId: material.id,
-      });
+      const payload = {
+        quantityT: qty,
+        pricePerT: price,
+        destination: negotiateDestination.trim() || user?.location || "Delhi NCR",
+        deliveryDate: negotiateDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+        message: negotiateNotes.trim(),
+      };
 
-      if (demand) {
-        setNegotiationSuccess({ demandId: demand.id });
+      const res = await api<{ offer: { id: string }; version?: unknown; demandId?: string }>(
+        `/passports/${encodeURIComponent(material.id)}/offers`,
+        "POST",
+        payload
+      );
+
+      if (res?.offer?.id) {
+        setShowNegotiateModal(false);
+        if (onClose) onClose();
+        navigate(`/app/negotiations/${encodeURIComponent(res.offer.id)}`);
       } else {
         setNegotiationError("Unable to submit proposal. Please try again.");
       }
@@ -698,65 +758,131 @@ export default function MaterialPassportView({
                 );
               }
 
-              if (material.allowNegotiation === false) {
+              const isQuickPublish = Boolean(material.isQuickPublished) || material.allowNegotiation === false;
+
+              if (isQuickPublish) {
+                const available = Number(material.available_qty ?? material.quantityT ?? 0);
+                const unitPrice = Number(material.pricePerT || 0);
+                const estTotal = purchaseQuantity * unitPrice;
+
                 return (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (onRequestMaterial) {
-                        onRequestMaterial(material);
-                      } else {
-                        setShowNegotiateModal(true);
-                      }
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#164b2d] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#1e5836] dark:hover:bg-[#2a7347]"
-                  >
-                    <span>⚡ Request Material (Fixed Terms{material.pricePerT ? `: ₹${Number(material.pricePerT).toLocaleString("en-IN")}/t` : ""})</span>
-                  </button>
+                  <div className="space-y-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
+                        <span className="size-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                        Quick Publish · Direct Purchase
+                      </span>
+                      <span className="text-xs text-steel-500 dark:text-steel-400">
+                        Available: <strong className="text-ink-900 dark:text-white">{available.toLocaleString("en-IN")} t</strong>
+                      </span>
+                    </div>
+
+                    {/* Quantity selector */}
+                    <div className="flex items-center justify-between rounded-xl border border-steel-200 bg-white p-2 dark:border-steel-800 dark:bg-[#121f17]">
+                      <span className="text-xs font-semibold text-steel-700 dark:text-steel-300 pl-1">Quantity (tonnes)</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPurchaseQuantity(Math.max(1, purchaseQuantity - 1))}
+                          className="flex size-7 items-center justify-center rounded-lg border border-steel-200 bg-steel-50 text-sm font-bold text-ink-900 transition hover:bg-steel-100 dark:border-steel-700 dark:bg-[#17251d] dark:text-white"
+                          aria-label="Decrease quantity"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          max={available}
+                          step="1"
+                          value={purchaseQuantity}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (val > 0) setPurchaseQuantity(Math.min(val, available || 9999));
+                          }}
+                          className="w-14 text-center font-bold text-ink-900 dark:text-white bg-transparent outline-none text-sm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPurchaseQuantity(Math.min(available || 9999, purchaseQuantity + 1))}
+                          className="flex size-7 items-center justify-center rounded-lg border border-steel-200 bg-steel-50 text-sm font-bold text-ink-900 transition hover:bg-steel-100 dark:border-steel-700 dark:bg-[#17251d] dark:text-white"
+                          aria-label="Increase quantity"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Dynamic subtotal preview */}
+                    <div className="flex items-center justify-between text-xs text-steel-600 dark:text-steel-400 px-1">
+                      <span>Subtotal ({purchaseQuantity} t @ ₹{unitPrice.toLocaleString("en-IN")}/t):</span>
+                      <span className="font-bold text-base text-ink-900 dark:text-white">₹{estTotal.toLocaleString("en-IN")}</span>
+                    </div>
+
+                    {/* Add to Cart & Buy Now Action Buttons */}
+                    <div className="grid grid-cols-2 gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleAddToCart()}
+                        disabled={addingToCart || available <= 0}
+                        className="flex items-center justify-center gap-2 rounded-xl border border-steel-300 bg-white px-4 py-2.5 text-xs font-bold text-steel-800 shadow-2xs transition hover:border-[#164b2d] hover:bg-steel-50 hover:text-[#164b2d] disabled:cursor-not-allowed disabled:opacity-50 dark:border-steel-700 dark:bg-[#17251d] dark:text-steel-200 dark:hover:border-emerald-500"
+                      >
+                        <ShoppingCartIcon className="size-4 shrink-0 text-[#164b2d] dark:text-emerald-400" />
+                        <span>{addingToCart ? "Adding..." : "Add to Cart"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleBuyNow}
+                        disabled={available <= 0}
+                        className="flex items-center justify-center gap-1.5 rounded-xl bg-[#164b2d] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#22633e] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#1e5836] dark:hover:bg-[#2a7347]"
+                      >
+                        <span>⚡ Buy Now</span>
+                      </button>
+                    </div>
+                  </div>
                 );
               }
 
               return (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (onRequestMaterial) {
-                        onRequestMaterial(material);
-                      } else {
-                        setShowNegotiateModal(true);
-                      }
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#164b2d] px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#1e5836] dark:hover:bg-[#2a7347]"
-                  >
-                    <span>Request Material</span>
-                  </button>
+                <div className="space-y-3 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 dark:border-amber-900/50 dark:bg-amber-950/20">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900 dark:bg-amber-900/60 dark:text-amber-200">
+                      <span className="size-1.5 rounded-full bg-amber-600 animate-pulse" />
+                      Open to Negotiation
+                    </span>
+                    <span className="text-xs text-steel-500 dark:text-steel-400">
+                      Available: <strong className="text-ink-900 dark:text-white">{(material.available_qty ?? material.quantityT ?? 0).toLocaleString("en-IN")} t</strong>
+                    </span>
+                  </div>
+                  {material.pricePerT ? (
+                    <div className="text-xs text-steel-600 dark:text-steel-400">
+                      Listed Reference: <strong className="text-sm font-bold text-ink-900 dark:text-white">₹{material.pricePerT.toLocaleString("en-IN")}/tonne</strong>
+                    </div>
+                  ) : null}
 
-                  <button
-                    type="button"
-                    id="drawer-negotiate-terms-btn"
-                    onClick={() => {
-                      if (onNegotiateTerms) {
-                        onNegotiateTerms(material);
-                      } else {
-                        setShowNegotiateModal(true);
-                      }
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-steel-300 bg-white px-5 py-2.5 text-xs font-semibold text-steel-800 shadow-2xs transition hover:border-steel-400 hover:bg-steel-50 dark:border-steel-700 dark:bg-[#17251d] dark:text-steel-200 dark:hover:bg-white/5"
-                  >
-                    <svg
-                      className="size-4 text-[#164b2d] dark:text-[#8fe0a4]"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                  {/* Two Clear Actions for Negotiation Materials */}
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      id="passport-accept-price-btn"
+                      onClick={handleOpenAcceptListedPrice}
+                      disabled={!material.pricePerT}
+                      className="flex flex-col items-center justify-center rounded-xl border border-[#164b2d] bg-white px-3 py-2.5 text-center text-xs font-bold text-[#164b2d] shadow-2xs transition hover:bg-emerald-50 hover:text-[#164b2d] disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-500 dark:bg-[#17251d] dark:text-emerald-300 dark:hover:bg-emerald-950/40"
                     >
-                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                    </svg>
-                    <span>Negotiate Terms</span>
-                  </button>
+                      <span>Accept Listed Price</span>
+                      <span className="text-[10px] font-normal text-steel-500 dark:text-steel-400 mt-0.5">Lock terms & checkout</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="passport-make-offer-btn"
+                      onClick={handleOpenMakeOffer}
+                      className="flex flex-col items-center justify-center rounded-xl bg-[#164b2d] px-3 py-2.5 text-center text-xs font-bold text-white shadow-sm transition hover:bg-[#22633e] dark:bg-[#1e5836] dark:hover:bg-[#2a7347]"
+                    >
+                      <span>Make an Offer</span>
+                      <span className="text-[10px] font-normal text-emerald-100/90 mt-0.5">Propose custom terms</span>
+                    </button>
+                  </div>
                 </div>
               );
             })()}
@@ -1274,203 +1400,162 @@ export default function MaterialPassportView({
               <div className="flex items-center justify-between pb-3 border-b border-steel-100 dark:border-steel-800">
                 <div>
                   <div className="flex items-center gap-2">
-                    {material.allowNegotiation === false ? (
-                      <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950/80 dark:text-amber-200">
-                        ⚡ Fixed Terms Listing
-                      </span>
-                    ) : (
-                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        Bilateral Proposal
-                      </span>
-                    )}
+                    <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                      {negotiationModalMode === "accept_price" ? "Accept Listed Price" : "Make an Offer"}
+                    </span>
                     <span className="text-[11px] font-mono text-steel-400">{material.id}</span>
                   </div>
                   <h3 className="mt-1 font-archivo text-lg font-bold text-ink-900 dark:text-white">
-                    {material.allowNegotiation === false ? "Place Direct Material Request" : "Negotiate Commercial Terms"}
+                    {negotiationModalMode === "accept_price" ? "Accept Listed Price" : "Make an Offer"}
                   </h3>
                   <p className="text-xs text-steel-500 dark:text-steel-400">
-                    {material.allowNegotiation === false
-                      ? `This listing has non-negotiable terms set by the provider. Price and terms are fixed at ₹${material.pricePerT || 0}/t.`
-                      : `Propose counter-pricing, staged dispatch, or quality stipulations for ${materialTypeLabel(material.type)}.`}
+                    {negotiationModalMode === "accept_price"
+                      ? `Confirm required quantity at the provider's listed reference price of ₹${(material.pricePerT || 0).toLocaleString("en-IN")}/tonne.`
+                      : `Propose your desired quantity and price per tonne to ${resolvedProject?.name || "the provider"}.`}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNegotiateModal(false)}
+                  className="rounded-lg p-1 text-steel-400 hover:bg-steel-100 hover:text-steel-700 dark:hover:bg-steel-800 dark:hover:text-steel-200"
+                  aria-label="Close"
+                >
+                  ✕
+                </button>
               </div>
 
               <form onSubmit={handleNegotiateSubmit} className="mt-4 space-y-4 text-xs">
-                {/* Material Reference info banner */}
-                <div className="flex items-center justify-between rounded-xl bg-steel-50 p-3 dark:bg-steel-900/60 border border-steel-200 dark:border-steel-800">
-                  <div>
-                    <p className="font-semibold text-ink-900 dark:text-white">{materialTypeLabel(material.type)} · Grade {material.grade}</p>
-                    <p className="text-[11px] text-steel-500">
-                      {material.allowNegotiation === false ? "Fixed price: " : "Listed ex-works: "}
-                      {material.pricePerT ? `₹${material.pricePerT.toLocaleString("en-IN")}/t` : "Price on request"}
+                {/* Material reference info card */}
+                <div className="flex items-center gap-3 rounded-xl border border-steel-200 bg-steel-50/80 p-3 dark:border-steel-800 dark:bg-steel-900/60">
+                  <div className="size-12 shrink-0 overflow-hidden rounded-lg bg-steel-200 dark:bg-steel-800">
+                    <MaterialCoverImage
+                      material={{ materialType: material.type, name: material.name }}
+                      className="size-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate font-bold text-ink-900 dark:text-white">
+                        {material.name || materialTypeLabel(material.type)}
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-steel-500 dark:text-steel-400">
+                      {resolvedProject?.name || "Verified Provider"} · <span className="font-semibold text-emerald-700 dark:text-emerald-400">✓ Verified</span>
                     </p>
                   </div>
                   <div className="text-right">
-                    <span className="font-mono font-bold text-ink-900 dark:text-white">{material.quantityT} t</span>
-                    <p className="text-[11px] text-steel-500">Total Available</p>
+                    <span className="font-mono font-bold text-ink-900 dark:text-white">
+                      {(material.available_qty ?? material.quantityT ?? 0).toLocaleString("en-IN")} t
+                    </span>
+                    <p className="text-[10px] text-steel-500">Available</p>
                   </div>
                 </div>
 
-                {/* Quantity & Counter Price Grid */}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-steel-700 dark:text-gray-300">
-                        Target Quantity (Tonnes)
-                      </label>
-                      <span className="text-[10px] text-steel-500">Max {material.quantityT} t</span>
-                    </div>
-                    <input
-                      type="number"
-                      min="0.1"
-                      max={material.quantityT}
-                      step="0.1"
-                      required
-                      value={negotiateQuantity}
-                      onChange={(e) => setNegotiateQuantity(e.target.value)}
-                      placeholder="e.g. 10"
-                      className="w-full rounded-xl border border-steel-300 bg-white px-3 py-2 text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white font-medium"
-                    />
-                    <div className="mt-1.5 flex gap-1.5">
-                      {[0.25, 0.5, 1].map((pct) => {
-                        const val = (Math.round((material.quantityT * pct) * 10) / 10).toFixed(1);
-                        return (
-                          <button
-                            key={pct}
-                            type="button"
-                            onClick={() => setNegotiateQuantity(String(val))}
-                            className="rounded-md border border-steel-200 bg-steel-50 px-2 py-0.5 text-[10px] font-semibold text-steel-700 hover:bg-steel-100 dark:border-steel-700 dark:bg-steel-800 dark:text-steel-200"
-                          >
-                            {pct === 1 ? "100% (All)" : `${pct * 100}%`}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-steel-700 dark:text-gray-300">
-                        {material.allowNegotiation === false ? "Fixed Price (₹/tonne) 🔒" : "Counter-Offer Price (₹/t)"}
-                      </label>
-                      {material.allowNegotiation !== false && material.pricePerT && negotiatePrice && Number(negotiatePrice) > 0 && (
-                        <span className={`text-[10px] font-semibold ${
-                          Number(negotiatePrice) < material.pricePerT
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : Number(negotiatePrice) > material.pricePerT
-                            ? "text-amber-600"
-                            : "text-steel-500"
-                        }`}>
-                          {Number(negotiatePrice) < material.pricePerT
-                            ? `${(((material.pricePerT - Number(negotiatePrice)) / material.pricePerT) * 100).toFixed(0)}% lower`
-                            : Number(negotiatePrice) === material.pricePerT
-                            ? "At listed price"
-                            : "Premium offered"}
-                        </span>
-                      )}
-                      {material.allowNegotiation === false && (
-                        <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                          Non-negotiable
-                        </span>
-                      )}
-                    </div>
-                    <input
-                      type="number"
-                      min="0"
-                      step="100"
-                      required
-                      disabled={material.allowNegotiation === false}
-                      readOnly={material.allowNegotiation === false}
-                      value={material.allowNegotiation === false ? (material.pricePerT || "") : negotiatePrice}
-                      onChange={(e) => {
-                        if (material.allowNegotiation !== false) {
-                          setNegotiatePrice(e.target.value);
-                        }
-                      }}
-                      placeholder="e.g. 11000"
-                      className={cn(
-                        "w-full rounded-xl border px-3 py-2 font-medium",
-                        material.allowNegotiation === false
-                          ? "border-amber-200 bg-amber-50/50 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 cursor-not-allowed"
-                          : "border-steel-300 bg-white text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
-                      )}
-                    />
-                    {negotiateQuantity && (Number(negotiateQuantity) > 0) && (material.allowNegotiation === false ? material.pricePerT : (negotiatePrice && Number(negotiatePrice) > 0)) && (
-                      <p className="mt-1.5 text-[11px] text-steel-500 dark:text-steel-400">
-                        Est. Total: <strong className="text-ink-900 dark:text-white">₹{(Number(negotiateQuantity) * (material.allowNegotiation === false ? (material.pricePerT || 0) : Number(negotiatePrice))).toLocaleString("en-IN")}</strong>
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                {/* Delivery Date & Destination Yard */}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="block font-semibold text-steel-700 dark:text-gray-300 mb-1">
-                      Target Intake / Delivery Date
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={negotiateDate}
-                      onChange={(e) => setNegotiateDate(e.target.value)}
-                      className="w-full rounded-xl border border-steel-300 bg-white px-3 py-2 text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white font-medium"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-steel-700 dark:text-gray-300 mb-1">
-                      Destination / Receiving Site
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={250}
-                      value={negotiateDestination}
-                      onChange={(e) => setNegotiateDestination(e.target.value)}
-                      placeholder="Site name & City"
-                      className="w-full rounded-xl border border-steel-300 bg-white px-3 py-2 text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white font-medium"
-                    />
-                  </div>
-                </div>
-
-                {/* Commercial Stipulations & Notes */}
+                {/* Quantity with [-] [input] [+] Stepper */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-semibold text-steel-700 dark:text-gray-300">
-                      Commercial Stipulations &amp; Conditions
+                      Quantity (Tonnes)
                     </label>
-                    <span className="text-[10px] text-steel-400">Click chips to attach</span>
+                    <span className="text-[10px] text-steel-500">
+                      Available: {(material.available_qty ?? material.quantityT ?? 0).toLocaleString("en-IN")} t
+                    </span>
                   </div>
-
-                  <div className="mb-2 flex flex-wrap gap-1.5">
-                    {COMMERCIAL_STIPULATIONS.map((stip) => {
-                      const isSelected = negotiateNotes.includes(stip);
-                      return (
-                        <button
-                          key={stip}
-                          type="button"
-                          onClick={() => toggleStipulation(stip)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                            isSelected
-                              ? "bg-emerald-700 text-white dark:bg-emerald-600 shadow-2xs"
-                              : "border border-steel-200 bg-steel-50 text-steel-700 hover:bg-steel-100 dark:border-steel-700 dark:bg-steel-800 dark:text-steel-300 dark:hover:bg-steel-700"
-                          }`}
-                        >
-                          {isSelected ? "✓ " : "+ "}{stip}
-                        </button>
-                      );
-                    })}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const current = Number(negotiateQuantity) || 1;
+                        if (current > 1) setNegotiateQuantity(String(current - 1));
+                      }}
+                      className="flex size-9 items-center justify-center rounded-xl border border-steel-200 bg-steel-50 text-base font-bold text-ink-900 hover:bg-steel-100 dark:border-steel-700 dark:bg-steel-800 dark:text-white"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      min="0.1"
+                      max={Number(material.available_qty ?? material.quantityT ?? 9999)}
+                      step="1"
+                      required
+                      value={negotiateQuantity}
+                      onChange={(e) => setNegotiateQuantity(e.target.value)}
+                      placeholder="e.g. 50"
+                      className="flex-1 rounded-xl border border-steel-300 bg-white px-3 py-2 text-center text-sm font-bold text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const maxAvail = Number(material.available_qty ?? material.quantityT ?? 9999);
+                        const current = Number(negotiateQuantity) || 0;
+                        if (current < maxAvail) setNegotiateQuantity(String(current + 1));
+                      }}
+                      className="flex size-9 items-center justify-center rounded-xl border border-steel-200 bg-steel-50 text-base font-bold text-ink-900 hover:bg-steel-100 dark:border-steel-700 dark:bg-steel-800 dark:text-white"
+                    >
+                      +
+                    </button>
                   </div>
+                </div>
 
-                  <textarea
-                    rows={3}
-                    value={negotiateNotes}
-                    onChange={(e) => setNegotiateNotes(e.target.value)}
-                    placeholder="Add payment milestones, staging constraints, gate intake hours, or quality criteria..."
-                    className="w-full rounded-xl border border-steel-300 bg-white px-3 py-2 text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
+                {/* Proposed Price per tonne */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-steel-700 dark:text-gray-300">
+                      {negotiationModalMode === "accept_price" ? "Listed Price (₹ / Tonne) 🔒" : "Your Proposed Price (₹ / Tonne)"}
+                    </label>
+                    {material.pricePerT ? (
+                      <span className="text-[10px] text-steel-500">
+                        Listed: ₹{material.pricePerT.toLocaleString("en-IN")}/t
+                      </span>
+                    ) : null}
+                  </div>
+                  <input
+                    type="number"
+                    min="1"
+                    step="100"
+                    required
+                    readOnly={negotiationModalMode === "accept_price"}
+                    disabled={negotiationModalMode === "accept_price"}
+                    value={negotiationModalMode === "accept_price" ? (material.pricePerT || "") : negotiatePrice}
+                    onChange={(e) => {
+                      if (negotiationModalMode !== "accept_price") {
+                        setNegotiatePrice(e.target.value);
+                      }
+                    }}
+                    placeholder="e.g. 42000"
+                    className={cn(
+                      "w-full rounded-xl border px-3 py-2 font-medium",
+                      negotiationModalMode === "accept_price"
+                        ? "border-steel-200 bg-steel-50 text-ink-900 dark:border-steel-800 dark:bg-steel-900/60 dark:text-white cursor-not-allowed"
+                        : "border-steel-300 bg-white text-ink-900 dark:border-steel-700 dark:bg-[#121f17] dark:text-white"
+                    )}
                   />
+                </div>
+
+                {/* Dynamically Calculated Total Amount */}
+                <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-300">
+                      Total Amount (Approx.)
+                    </span>
+                    <span className="text-base font-bold text-ink-900 dark:text-white">
+                      ₹{(() => {
+                        const q = Number(negotiateQuantity) || 0;
+                        const p = negotiationModalMode === "accept_price" ? (material.pricePerT || 0) : (Number(negotiatePrice) || 0);
+                        return (q * p).toLocaleString("en-IN");
+                      })()}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
+                    Calculated as {negotiateQuantity || 0} tonnes × ₹{negotiationModalMode === "accept_price" ? (material.pricePerT || 0).toLocaleString("en-IN") : (Number(negotiatePrice) || 0).toLocaleString("en-IN")} / tonne
+                  </p>
+                </div>
+
+                {/* Structured terms badge notice */}
+                <div className="rounded-xl border border-steel-200 bg-steel-50/70 p-3 text-center dark:border-steel-800 dark:bg-steel-900/40">
+                  <p className="text-[11px] text-steel-600 dark:text-steel-400">
+                    🤝 <strong>Structured Offer Process:</strong> Direct numerical rates &amp; quantities only. 5 rounds max with 48h validity per round under 100% Escrow Protection.
+                  </p>
                 </div>
 
                 {negotiationError && (
@@ -1495,10 +1580,10 @@ export default function MaterialPassportView({
                     className="rounded-xl bg-[#164b2d] px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#22633e] disabled:opacity-50 transition"
                   >
                     {isSubmittingNegotiation
-                      ? "Transmitting..."
-                      : material.allowNegotiation === false
-                      ? "Submit Fixed-Terms Request"
-                      : "Submit Commercial Proposal"}
+                      ? "Sending..."
+                      : negotiationModalMode === "accept_price"
+                      ? "Accept & Send Offer"
+                      : "Send Offer"}
                   </button>
                 </div>
               </form>
@@ -1512,6 +1597,31 @@ export default function MaterialPassportView({
         onClose={() => setNablModalOpen(false)}
         onSuccess={() => setNablModalOpen(false)}
       />
+
+      {/* Floating Add to Cart Toast Notification */}
+      {cartToast && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl border border-emerald-400 bg-[#0f2d1b] px-4 py-3 text-white shadow-2xl animate-in fade-in slide-in-from-bottom-3">
+          <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-xs font-bold text-white">✓</div>
+          <div className="text-xs">
+            <p className="font-bold text-emerald-300">Added to Cart</p>
+            <p className="text-steel-200">{cartToast.message}</p>
+          </div>
+          <Link
+            to="/app/receiver/cart"
+            className="ml-2 inline-flex items-center rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-400 shadow-xs"
+          >
+            View Cart →
+          </Link>
+          <button
+            type="button"
+            onClick={() => setCartToast(null)}
+            className="ml-1 text-steel-400 hover:text-white"
+            aria-label="Dismiss"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }

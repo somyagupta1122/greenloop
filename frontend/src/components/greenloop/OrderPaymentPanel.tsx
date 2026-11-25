@@ -36,7 +36,7 @@ export default function OrderPaymentPanel({
   );
 
   const allPayments = (dataset.payments || []).filter((item) => item.bookingId === booking.id);
-  const payment = allPayments[0]; // Latest attempt
+  const payment = allPayments.find((p) => p.paymentStatus === "paid" || p.paymentStatus === "adjustment") || allPayments[0];
   const verification = dataset.verifications.find((item) => item.bookingId === booking.id);
 
   const receiver = workspace === "receiver";

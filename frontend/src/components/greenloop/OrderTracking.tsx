@@ -22,6 +22,7 @@ export default function OrderTracking({ booking, workspace }: { booking: Booking
   const arrived = eventFor("delivery.arrived");
   const received = eventFor("delivery.received");
   const verification = dataset.verifications.find(record => record.bookingId === booking.id);
+  const structuredOffer = dataset.offers?.find(offer => offer.id === booking.offerId)?.negotiationMode === "structured";
   const inTransit = Boolean(dispatched || booking.loadRef);
   const delivered = Boolean(verification || received);
   const cancelled = booking.status === "cancelled";
@@ -105,10 +106,10 @@ export default function OrderTracking({ booking, workspace }: { booking: Booking
                   Choose Another Date
                 </Button>
                 <Link
-                  to={booking.offerId ? `/app/negotiations/${encodeURIComponent(booking.offerId)}` : `/app/orders/${encodeURIComponent(booking.id)}`}
+                  to={booking.offerId && !structuredOffer ? `/app/negotiations/${encodeURIComponent(booking.offerId)}` : `/app/orders/${encodeURIComponent(booking.id)}`}
                   className="inline-flex min-h-9 items-center justify-center rounded-xl border border-steel-200 bg-white px-3 text-xs font-semibold text-steel-700 hover:bg-steel-50 dark:border-steel-700 dark:bg-ink-900 dark:text-steel-200"
                 >
-                  Discuss Delivery
+                  {structuredOffer ? "View order" : "Discuss Delivery"}
                 </Link>
               </div>
             )}

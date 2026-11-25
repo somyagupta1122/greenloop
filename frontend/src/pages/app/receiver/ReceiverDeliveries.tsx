@@ -147,7 +147,7 @@ export default function ReceiverDeliveries({ embedded = false, bookingId, onReco
                           </div>
                         </div>
                         {(demand?.geo ?? receiver?.geo) && <LocationMap geo={demand?.geo ?? receiver?.geo} className="mt-4 h-44" />}
-                        {contact && <div className="mt-4 border border-steel-200 p-3 text-xs dark:border-steel-800"><p className="font-semibold text-ink-900 dark:text-white">Provider contact · {contact.name}</p><a className="mt-1 block underline" href={`mailto:${contact.email}`}>{contact.email}</a>{contact.phone && <a className="mt-1 block underline" href={`tel:${contact.phone}`}>{contact.phone}</a>}</div>}
+                        {contact && <div className="mt-4 border border-steel-200 p-3 text-xs dark:border-steel-800"><p className="font-semibold text-ink-900 dark:text-white">Provider contact · {contact.name}</p><a className="mt-1 block underline" href={`mailto:${contact.email}`}>{contact.email}</a></div>}
                         <div className="mt-4 text-xs text-steel-500"><span className="mt-2 block">Booking ID: {booking.id} · Load reference: {booking.loadRef}</span></div>
                       </div>
                     </div>

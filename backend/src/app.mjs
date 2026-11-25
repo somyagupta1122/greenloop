@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync } from 'node:fs';
 import { resolve, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { openDatabase } from './database/openDatabase.mjs';
 import { ApiError, requireThat } from './validation.mjs';
 import { createDatasetModel } from './models/dataset.model.mjs';
@@ -14,7 +14,7 @@ import { createPaymentModel } from './models/payment.model.mjs';
 import { createAdminModel } from './models/admin.model.mjs';
 import { createSupportModel } from './models/support.model.mjs';
 import { createAuctionModel } from './models/auction.model.mjs';
-import { requireAuthentication } from './middleware/auth.middleware.mjs';
+import { requireAuthentication, optionalAuthentication } from './middleware/auth.middleware.mjs';
 import { createSecurityMiddleware } from './middleware/security.middleware.mjs';
 import { createActionService } from './services/action.service.mjs';
 import { createAuthService } from './services/auth.service.mjs';
@@ -38,10 +38,31 @@ import { createMonetizationModel } from './models/monetization.model.mjs';
 import { createMonetizationService } from './services/monetization.service.mjs';
 import { createMonetizationController } from './controllers/monetization.controller.mjs';
 import { createAiController } from './controllers/ai.controller.mjs';
+import { createPassportController } from './controllers/passport.controller.mjs';
+import { createPassportService } from './services/passportService.mjs';
+import { createInventoryService } from './services/inventory.service.mjs';
+import { createReservationController } from './controllers/reservation.controller.mjs';
+import { createBookingController } from './controllers/booking.controller.mjs';
+import { createOfferService } from './services/offer.service.mjs';
+import { createDealService } from './services/deal.service.mjs';
+import { createPickupTokenService } from './services/pickupTokenService.mjs';
+import { createTransportRequestService } from './services/transportRequestService.mjs';
+import { createOrderLogisticsService } from './services/orderLogistics.service.mjs';
+import { createOfferController } from './controllers/offer.controller.mjs';
+import { createDealController } from './controllers/deal.controller.mjs';
+import { createOrderLogisticsController } from './controllers/order-logistics.controller.mjs';
+import { startOfferExpiryJob } from './cron/offerExpiryJob.mjs';
+import { startReservationExpiryJob } from './cron/reservationExpiryJob.mjs';
+import { createMarketPricingController } from './controllers/market-pricing.controller.mjs';
+import { createMarketPricingService } from './services/marketPricingService.mjs';
+import { createMarketPriceService } from './services/market-price.service.mjs';
+import { migratePassportRecords } from './database/passportMigration.mjs';
 import { createLabTestService } from './services/lab-test.service.mjs';
 import { createLabTestController } from './controllers/lab-test.controller.mjs';
 import { createWhatsAppService } from './services/whatsapp.service.mjs';
 import { createWhatsAppController } from './controllers/whatsapp.controller.mjs';
+import { createReceiverCartService } from './services/receiverCart.service.mjs';
+import { createReceiverCartController } from './controllers/receiver-cart.controller.mjs';
 import { createRoutes } from './routes/index.mjs';
 import { openPostgres } from './database/postgres.mjs';
 import { bufferedResponse } from './controllers/bufferedResponse.mjs';
@@ -76,6 +97,22 @@ function serveFrontend(req, res, path) {
   res.end(req.method === 'HEAD' ? undefined : readFileSync(file));
 }
 
+function pickupSigningSecret(dataDir, production, configuredSecret) {
+  const environmentSecret = configuredSecret ?? process.env.PICKUP_TOKEN_SECRET;
+  if (environmentSecret) return environmentSecret;
+  requireThat(!production, 'Set PICKUP_TOKEN_SECRET to a secret of at least 32 bytes in production.', 500);
+  const secretPath = resolve(dataDir, '.pickup-token-secret');
+  if (existsSync(secretPath)) return readFileSync(secretPath, 'utf8').trim();
+  const secret = randomBytes(32).toString('base64url');
+  try {
+    writeFileSync(secretPath, secret, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    return readFileSync(secretPath, 'utf8').trim();
+  }
+  return secret;
+}
+
 export function createBackend(options = {}) {
   const production = process.env.NODE_ENV === 'production';
   requireThat(!production || process.env.PUBLIC_ORIGIN?.startsWith('https://'), 'Set an HTTPS PUBLIC_ORIGIN for production.', 500);
@@ -99,6 +136,7 @@ export function createBackend(options = {}) {
   const auctionModel = createAuctionModel(featureDb);
   const monetizationModel = createMonetizationModel(featureDb);
   datasetModel.initialize();
+  if (!postgres) migratePassportRecords(featureDb, datasetModel.load().materials);
   if (!postgres) supportModel.ensureRequests(datasetModel.load().supportRequests);
 
   const paymentProvider = options.paymentProvider ?? createMockPaymentProvider(options.paymentOptions);
@@ -109,14 +147,72 @@ export function createBackend(options = {}) {
   const auctionService = createAuctionService({ auctionModel, datasetModel, datasetService, userModel, adminModel, negotiationModel, monetizationService });
   const authService = createAuthService({ userModel, sessionModel, datasetModel, dataDir, production, adminModel });
   const actionService = createActionService({ datasetModel, datasetService, userModel, uploadModel, negotiationModel, paymentService, supportModel, auctionService });
+  const inventoryService = createInventoryService({
+    database: featureDb,
+    featureQuery: postgres?.featureQuery,
+    datasetModel,
+    actionService,
+    now: options.now,
+  });
+  inventoryService.initialize();
+  actionService.setInventoryService(inventoryService);
+  const pickupTokenService = createPickupTokenService({
+    secret: pickupSigningSecret(dataDir, production, options.pickupTokenSecret),
+    now: options.now,
+  });
+  const transportRequestService = createTransportRequestService({ now: options.now });
+  const orderLogisticsService = createOrderLogisticsService({
+    database: featureDb,
+    featureQuery: postgres?.featureQuery,
+    datasetModel,
+    userModel,
+    pickupTokenService,
+    transportRequestService,
+    now: options.now,
+  });
+  const dealService = createDealService({
+    database: featureDb,
+    featureQuery: postgres?.featureQuery,
+    datasetModel,
+    userModel,
+    actionService,
+    inventoryService,
+    paymentService,
+    orderLogisticsService,
+    now: options.now,
+  });
+  const offerService = createOfferService({
+    database: featureDb,
+    featureQuery: postgres?.featureQuery,
+    datasetModel,
+    userModel,
+    actionService,
+    negotiationModel,
+    inventoryService,
+    now: options.now,
+  });
+  offerService.setDealService(dealService);
+  paymentService.setDealPaymentHandler(dealService.handlePaymentUpdate);
+  const passportService = createPassportService({
+    database: featureDb,
+    featureQuery: postgres?.featureQuery,
+    datasetModel,
+    actionService,
+  });
+  const marketPricingService = createMarketPricingService({
+    datasetModel,
+    marketPriceService: options.marketPriceService ?? createMarketPriceService(),
+    getFieldProvenance: passportService.getFieldProvenance,
+  });
   const uploadService = createUploadService({ uploadModel, datasetService, datasetModel });
   const requireAuth = requireAuthentication(authService);
+  const optionalAuth = optionalAuthentication(authService);
   const authController = createAuthController(authService);
   const datasetController = createDatasetController(datasetService);
   const actionsController = createActionsController(actionService);
   const uploadsController = createUploadsController(uploadService, postgres?.readUpload);
   const paymentsController = createPaymentsController(paymentService);
-  const driverService = createDriverService({ datasetModel, paymentService });
+  const driverService = createDriverService({ datasetModel, paymentService, pickupTokenService });
   const driverController = createDriverController(driverService);
   const adminService = createAdminService({ adminModel, supportModel, userModel, sessionModel, datasetModel, negotiationModel, auctionService,
     paymentModel, monetizationService, paymentReady: Boolean(paymentProvider && typeof paymentProvider.createPaymentIntent === 'function') });
@@ -124,11 +220,31 @@ export function createBackend(options = {}) {
   const auctionsController = createAuctionsController(auctionService);
   const systemController = createSystemController();
   const aiController = createAiController();
+  const passportController = createPassportController(passportService);
+  const reservationController = createReservationController(inventoryService);
+  const bookingController = createBookingController(inventoryService);
+  const offerController = createOfferController(offerService);
+  const dealController = createDealController(dealService);
+  const orderLogisticsController = createOrderLogisticsController(orderLogisticsService);
+  const marketPricingController = createMarketPricingController(marketPricingService);
   const labTestService = createLabTestService({ datasetModel, datasetService, userModel });
   const labTestController = createLabTestController(labTestService);
-  const whatsAppService = createWhatsAppService({ datasetModel });
+  const whatsAppService = createWhatsAppService({ datasetModel, offerService, userModel, database: featureDb });
+  offerService.setWhatsAppService(whatsAppService);
   const whatsAppController = createWhatsAppController(whatsAppService);
-  const routes = createRoutes({ authController, datasetController, actionsController, uploadsController, paymentsController, driverController, adminController, auctionsController, monetizationController: createMonetizationController(monetizationService), aiController, labTestController, whatsAppController, requireAuth, systemController });
+  const receiverCartService = createReceiverCartService({
+    database: featureDb,
+    featureQuery: postgres?.featureQuery,
+    datasetModel,
+    userModel,
+    paymentModel,
+    inventoryService,
+    actionService,
+    postgres: Boolean(postgres),
+    now: options.now,
+  });
+  const receiverCartController = createReceiverCartController(receiverCartService);
+  const routes = createRoutes({ authController, datasetController, actionsController, uploadsController, paymentsController, driverController, adminController, auctionsController, monetizationController: createMonetizationController(monetizationService), aiController, passportController, reservationController, bookingController, offerController, dealController, orderLogisticsController, marketPricingController, labTestController, whatsAppController, receiverCartController, requireAuth, optionalAuth, systemController });
   const allowedOrigins = new Set(options.origins ?? (production ? [process.env.PUBLIC_ORIGIN] : [process.env.PUBLIC_ORIGIN ?? 'http://localhost:5173', 'http://localhost:3001', 'http://localhost:4173', 'http://localhost:5199']));
   const security = createSecurityMiddleware({ allowedOrigins });
 
@@ -177,6 +293,18 @@ export function createBackend(options = {}) {
       featureDb.close();
     } else db.close();
   });
+  server.startReservationExpiryJob = (jobOptions) => startReservationExpiryJob(
+    () => postgres
+      ? postgres.run(() => inventoryService.expireReservations())
+      : inventoryService.expireReservations(),
+    jobOptions,
+  );
+  server.startOfferExpiryJob = (jobOptions) => startOfferExpiryJob(
+    () => postgres
+      ? postgres.run(() => offerService.expireOffers())
+      : offerService.expireOffers(),
+    jobOptions,
+  );
   server.databaseReady = () => postgres ? postgres.run(() => undefined) : Promise.resolve();
   return server;
 }

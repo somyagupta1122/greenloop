@@ -10,6 +10,21 @@ import type { NablLabCertificate } from "./nablLabCertification.ts";
 export type ProjectStatus = "active" | "demolition" | "complete";
 export type MaterialCondition = "good" | "fair" | "poor";
 export type MaterialGrade = "A" | "B" | "C";
+export type PassportFieldStatus = "provider" | "ai" | "verified" | "unknown";
+
+export interface PassportFieldProvenance {
+  value: unknown;
+  status: PassportFieldStatus;
+  source: string;
+  confidence: number | null;
+  updatedAt: string;
+}
+
+export interface PassportFieldConflict {
+  field: string;
+  current: Omit<PassportFieldProvenance, "updatedAt">;
+  incoming: Omit<PassportFieldProvenance, "updatedAt">;
+}
 /** The six surveyed catalogue types, plus provider-defined custom materials
  * (free-form labels, e.g. "roof tiles"), which flow through the same backend. */
 export type MaterialTypeKey =
@@ -80,6 +95,10 @@ export interface MaterialPassport {
   type: MaterialTypeKey;
   /** Best-estimate recoverable quantity, tonnes. */
   quantityT: number;
+  total_qty?: number;
+  available_qty?: number;
+  reserved_qty?: number;
+  sold_qty?: number;
   /** Original unit type if not surveyed in tonnes (e.g. cubic meters, pallets). */
   originalUnit?: string;
   /** Original quantity in the original unit. */
@@ -120,6 +139,7 @@ export interface MaterialPassport {
   /** Dynamic AI generated/selected specification attributes (Zero Hardcoding) */
   specifications?: Record<string, string>;
   specificationBadges?: string[];
+  fieldProvenance?: Record<string, PassportFieldProvenance>;
   /** NABL Accredited Lab Testing & IS Code Certification */
   nablCertification?: NablLabCertificate;
 }
@@ -131,6 +151,7 @@ export type MaterialUpdate = Pick<MaterialPassport, "type" | "quantityT" | "cond
   reusable?: boolean;
   allowNegotiation?: boolean;
   isQuickPublished?: boolean;
+  originalUnit?: string;
   geo?: GeoPoint;
   specifications?: Record<string, string>;
   specificationBadges?: string[];
@@ -429,6 +450,13 @@ export interface Booking {
   deliveryFee?: number;
   deliveryStatus?: 'dispatched' | 'in_transit' | 'delivered';
   deliveredAt?: string;
+  reservationId?: string;
+  checkoutId?: string;
+  pickupToken?: string;
+  pickupTokenExpiresAt?: string;
+  pickupTokenJti?: string;
+  transportRequestId?: string;
+  pickupConfirmedAt?: string;
 }
 
 export type PaymentStatus = "pending" | "paid" | "failed" | "adjustment" | "disputed";
@@ -475,6 +503,7 @@ export interface MaterialOffer {
   agreedPricePerT?: number;
   counters?: OfferCounter[];
   archivedAt?: string;
+  negotiationMode?: "structured" | "legacy";
   /** Present only for the negotiation seeded by an auction award. */
   auctionId?: string;
 }
@@ -566,6 +595,15 @@ export interface DemandRecord {
   auctionId?: string;
   isOwner?: boolean;
   ownerId?: string;
+  requestKind?: "material_search";
+  materialSearchQuery?: string;
+  responses?: MaterialRequestResponse[];
+}
+
+export interface MaterialRequestResponse {
+  passportId: string;
+  providerId: string;
+  sharedAt: string;
 }
 
 export interface SupportRequest {

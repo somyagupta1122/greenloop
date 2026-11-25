@@ -23,7 +23,6 @@ const providerProfile = {
   location: "Okhla Phase III, New Delhi",
   workspaces: ["provider", "receiver"],
   activeWorkspace: "provider",
-  phone: "+91 98110 12345",
 };
 
 // Receiver user
@@ -37,7 +36,6 @@ const receiverProfile = {
   workspaces: ["receiver", "provider"],
   activeWorkspace: "receiver",
   receiverId: receiverFacilityId,
-  phone: "+91 98220 54321",
 };
 
 // Seed users

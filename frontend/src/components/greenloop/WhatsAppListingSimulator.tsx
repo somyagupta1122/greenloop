@@ -43,7 +43,7 @@ Main automatically live Mandi rate check karke listing bana doonga!`,
 
     try {
       const res = await api<{ replyText: string; createdListing?: { id: string } }>('/whatsapp/webhook', 'POST', {
-        from: '+918178588055',
+        from: 'contractor-simulator',
         body: text,
       });
 
@@ -89,19 +89,9 @@ Main automatically live Mandi rate check karke listing bana doonga!`,
             </span>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-            Contractors don't fill web forms in dusty demolition basements. They send 1 WhatsApp message or photo to GreenLoop's number: <strong className="font-mono text-emerald-700 dark:text-emerald-400">+1 (737) 250-8034</strong>.
+            Contractors don't fill complex web forms in dusty demolition basements. They send WhatsApp voice notes or photos directly to GreenLoop.
           </p>
         </div>
-
-        {/* Real Phone Link */}
-        <a
-          href="https://wa.me/17372508034?text=15t%20rebar%20at%20Okhla"
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-white px-3.5 py-2 text-xs font-bold shadow-xs transition shrink-0"
-        >
-          <span>💬 Text +1 (737) 250-8034 on Real WhatsApp</span>
-        </a>
       </div>
 
       {/* Embedded Smartphone WhatsApp Chat View */}

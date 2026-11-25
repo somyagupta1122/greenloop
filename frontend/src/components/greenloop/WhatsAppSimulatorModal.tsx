@@ -19,7 +19,6 @@ export default function WhatsAppSimulatorModal({
   onClose,
   payload,
 }: WhatsAppSimulatorModalProps) {
-  const [phoneNumber, setPhoneNumber] = useState('');
   const [inputMessage, setInputMessage] = useState('');
   const [isSendingTwilio, setIsSendingTwilio] = useState(false);
   const [twilioFeedback, setTwilioFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -75,7 +74,6 @@ export default function WhatsAppSimulatorModal({
         '/whatsapp/send',
         'POST',
         {
-          toPhone: phoneNumber || '919811200000',
           messageText: fullText,
         }
       );
@@ -101,7 +99,7 @@ export default function WhatsAppSimulatorModal({
     }
   };
 
-  const realWhatsAppUrl = generateFreeWhatsAppLink(phoneNumber, fullText);
+  const realWhatsAppUrl = generateFreeWhatsAppLink('', fullText);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs">
@@ -282,27 +280,6 @@ export default function WhatsAppSimulatorModal({
               </h4>
               <p className="mt-1 text-slate-600 dark:text-slate-300">
                 This triggers WhatsApp directly via official universal deep links. When you tap Send, WhatsApp opens on your phone or web browser with the complete work order pre-filled.
-              </p>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-900 dark:text-white mb-1">
-                Enter Driver / Your WhatsApp Mobile Number (Optional):
-              </label>
-              <div className="flex items-center gap-2">
-                <span className="rounded-lg border border-slate-300 bg-slate-100 px-2.5 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-800">
-                  +91
-                </span>
-                <input
-                  type="tel"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="98112 34567"
-                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-                />
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500">
-                If left blank, WhatsApp will let you choose any contact or group from your address book.
               </p>
             </div>
 

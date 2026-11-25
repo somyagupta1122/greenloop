@@ -8,7 +8,35 @@ import {
   calculateDealTerms,
   evaluateWeighbridgeAutoSettlement,
 } from '../../shared/domain/processSimplification.ts';
+import {
+  formatDriverWhatsAppMessage,
+  generateDriverBotResponse,
+} from '../../shared/domain/whatsappDispatch.ts';
 import { createBackend } from './databaseHarness.mjs';
+
+test('WhatsApp dispatch requires a real pickup token and link', () => {
+  const payload = {
+    bookingId: 'BOOKING-1234',
+    materialName: 'Steel',
+    quantityTonnes: 10,
+    pickupLocation: 'Pickup site',
+    dropLocation: 'Receiving site',
+    pickupToken: '',
+    magicLinkUrl: '',
+  };
+
+  assert.throws(() => formatDriverWhatsAppMessage(payload), /verified pickup token and link/);
+  assert.throws(() => generateDriverBotResponse('arrived', payload), /verified pickup token and link/);
+
+  const validPayload = {
+    ...payload,
+    pickupToken: 'signed.jwt.token',
+    magicLinkUrl: 'https://greenloop.example/t/signed.jwt.token',
+  };
+  const message = formatDriverWhatsAppMessage(validPayload);
+  assert.match(message, /signed\.jwt\.token/);
+  assert.doesNotMatch(message, /DRV-PICKUP/);
+});
 
 test('Priority 1 — Process Simplification (3-Stage Automated Workflow)', async (t) => {
   await t.test('1. Stage 1: 10-Second Listing AI auto-drafts specs, live Mandi rates & dynamic chips', () => {
@@ -38,13 +66,12 @@ test('Priority 1 — Process Simplification (3-Stage Automated Workflow)', async
     assert.ok(brickDraft.detectedLocation.includes('Burari'));
   });
 
-  await t.test('2. Stage 2: Single-Screen Chat Deal Bar computes instant terms, 2-stage escrow & driver pickup token', () => {
+  await t.test('2. Stage 2: Single-Screen Chat Deal Bar computes deal terms without inventing dispatch credentials', () => {
     const terms = calculateDealTerms({
       pricePerT: 42000,
       quantityT: 10,
       isBuyerPickup: true,
       materialType: 'steel',
-      bookingId: 'BK-CYBER-991',
     });
 
     assert.equal(terms.agreedPricePerT, 42000);
@@ -52,10 +79,8 @@ test('Priority 1 — Process Simplification (3-Stage Automated Workflow)', async
     assert.equal(terms.totalOrderValue, 420000); // ₹4,20,000
     assert.equal(terms.deliveryMode, 'ex_site');
     assert.equal(terms.hsnCode, '7204');
-    // 2-Stage Escrow: 30% gate entry + 70% tipping inspection
-    assert.equal(terms.escrowWeighbridgeStageRupees, 126000);
-    assert.equal(terms.escrowTippingStageRupees, 294000);
-    assert.ok(terms.driverPickupToken.includes('DRV-PICKUP-'));
+    assert.equal('driverPickupToken' in terms, false);
+    assert.equal('escrowWeighbridgeStageRupees' in terms, false);
   });
 
   await t.test('3. Stage 3: 1-Snap Weighbridge Delivery evaluates Dharam Kanta OCR and validates +-3% tolerance', () => {
@@ -179,4 +204,3 @@ test('Priority 1 — Process Simplification (3-Stage Automated Workflow)', async
     }
   });
 });
-

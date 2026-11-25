@@ -332,7 +332,7 @@ export function generateEWayBill(params: {
       transporterId: 'TRANS-MCD-DL-14',
       transporterName: params.transporterName || 'Delhi MCD Empaneled Carrier (Fleet #14)',
       approxDistanceKm: distanceKm,
-      driverContact: '+91 98712 34567',
+      driverContact: 'Fleet Dispatch Radio Desk',
     },
     qrPayload,
     nicPortalUrl: `https://ewaybillgst.gov.in/verify/${rawEwb}`,

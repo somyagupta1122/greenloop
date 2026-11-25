@@ -131,7 +131,7 @@ export async function generateDharamKantaThermalSlip(
   ctx.font = "13px 'Courier New', Courier, monospace";
   ctx.fillText("Computerized Electronic Weighbridge (Govt. Approved)", 320, 110);
   ctx.fillText(location, 320, 130);
-  ctx.fillText("Phone: +91 98112-94821 | Ph: 0120-2489110", 320, 150);
+  ctx.fillText("Licensed Weighment Facility #WB-DL-09", 320, 150);
   ctx.fillText("************************************", 320, 170);
 
   // Metadata Grid

@@ -3,18 +3,18 @@
 export const entities = [
   ['projects', 'projects', 'name location status surveyedAt lastActivityAt geo', true],
   ['receivers', 'receiver_facilities', 'name location websiteUrl researchHistory manualDetails manualDetailsHistory dailyIntakeT currentStockT acceptedTypes distanceKm distanceKnown geo', true],
-  ['materials', 'material_passports', 'projectId type quantityT originalUnit originalQuantity conversionFactor quantityRangeT condition grade surveyedAt status confidence surveyNotes pricePerT availableFrom geo archivedAt listingStatus name dimensions provenance verificationStatus verificationNotes rejectionReason verifiedAt verifiedBy reviewedAt reviewedBy verificationAudit', true],
+  ['materials', 'material_passports', 'projectId type quantityT total_qty available_qty reserved_qty sold_qty originalUnit originalQuantity conversionFactor quantityRangeT condition grade surveyedAt status confidence surveyNotes pricePerT availableFrom geo archivedAt listingStatus name dimensions provenance verificationStatus verificationNotes rejectionReason verifiedAt verifiedBy reviewedAt reviewedBy verificationAudit allowNegotiation isQuickPublished', true],
   ['slots', 'receiver_capacity', 'receiverId date materialType capacityT'],
-  ['demands', 'receiver_demands', 'receiverId materialType requiredT period location status createdAt notes budgetPerT geo targetProviderId targetProviderName targetMaterialId archivedAt', true],
+  ['demands', 'receiver_demands', 'receiverId materialType requiredT period location status createdAt notes budgetPerT geo targetProviderId targetProviderName targetMaterialId archivedAt requestKind materialSearchQuery responses', true],
   ['allocations', 'allocations', 'materialId receiverId slotId requestedT status holdReason capacityBeforeT capacityAfterT decidedAt updatedAt candidates'],
-  ['offers', 'offers', 'demandId providerId passportId offeredQuantityT status createdAt pricePerT agreedPricePerT archivedAt'],
-  ['bookings', 'bookings', 'allocationId slotId receiverId materialId tonnesT status holdReason capacityBeforeT capacityAfterT createdAt updatedAt demandId receiverAcceptedAt loadRef cancelledAt cancelledReason agreedPricePerT archivedAt'],
+  ['offers', 'offers', 'demandId providerId passportId offeredQuantityT status createdAt pricePerT agreedPricePerT archivedAt negotiationMode'],
+  ['bookings', 'bookings', 'allocationId slotId receiverId materialId tonnesT status holdReason capacityBeforeT capacityAfterT createdAt updatedAt demandId receiverAcceptedAt loadRef cancelledAt cancelledReason agreedPricePerT archivedAt reservationId checkoutId pickupToken pickupTokenJti pickupTokenExpiresAt transportRequestId pickupConfirmedAt'],
   ['verifications', 'verifications', 'bookingId loadRef materialId receiverId plannedT actualT acceptedT rejectedT rejectReason status verifiedAt'],
   ['events', 'audit_events', 'at kind actor summary detail subjectIds'],
   ['supportRequests', 'support_requests', 'email subject message submittedAt', true],
 ].map(([key, table, fields, owned]) => ({ key, table, fields: fields.split(' '), owned: Boolean(owned) }));
 
-export const jsonFields = new Set(['geo', 'quantityRangeT', 'candidates', 'actor', 'researchHistory', 'manualDetails', 'manualDetailsHistory', 'provenance', 'verificationAudit', 'metadata']);
+export const jsonFields = new Set(['geo', 'quantityRangeT', 'candidates', 'actor', 'researchHistory', 'manualDetails', 'manualDetailsHistory', 'provenance', 'verificationAudit', 'metadata', 'responses']);
 export const profileFields = 'name organization location vat phone workspaces activeWorkspace receiverId'.split(' ');
 export const authTables = {
   users: ['id', 'email', 'password', ...profileFields],
@@ -42,8 +42,13 @@ export function flatten(snapshot) {
       id: item.id,
       position,
       ...Object.fromEntries(fields.map(field => {
-        let val = item[field] ?? null;
-        if (['researchHistory', 'manualDetailsHistory'].includes(field) && val === null) val = [];
+        const materialModeDefault = key === 'materials' && field === 'allowNegotiation'
+          ? true
+          : key === 'materials' && field === 'isQuickPublished'
+            ? false
+            : null;
+        let val = item[field] ?? materialModeDefault;
+        if (['researchHistory', 'manualDetailsHistory', 'responses'].includes(field) && val === null) val = [];
         return [field, val];
       })),
       ...(owned ? { organization_id: snapshot.owners[item.id] } : {}),
@@ -105,6 +110,7 @@ export function hydrate(tables) {
         entity.researchHistory ??= [];
         entity.manualDetailsHistory ??= [];
       }
+      if (key === 'demands') entity.responses ??= [];
       return entity;
     });
   }

@@ -4,7 +4,7 @@ import { useAuth } from "@/context/AuthContext.helpers";
 import { useModal } from "@/hooks/useModal";
 import { ArrowRightIcon, BoxCubeIcon, FolderIcon } from "@/icons";
 import { cn } from "@/utils";
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useNavigate } from "react-router";
 
@@ -21,6 +21,14 @@ export default function WorkspaceSelector() {
   const pointer = useRef<{ x: number; y: number; id: number } | null>(null);
   const dragged = useRef(false);
   const selecting = useRef(false);
+
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const explicitlySwitching = searchParams.get("switch") === "1";
+    if (user?.activeWorkspace && !explicitlySwitching) {
+      navigate(user.activeWorkspace === "receiver" ? "/app/receiver/overview" : "/app/explore", { replace: true });
+    }
+  }, [user?.activeWorkspace, navigate]);
   const flip = () => {
     if (selecting.current) return;
     setMode(current => current === "provider" ? "receiver" : "provider");

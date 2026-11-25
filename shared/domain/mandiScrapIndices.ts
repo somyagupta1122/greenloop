@@ -120,6 +120,23 @@ export const LIVE_MANDI_SCRAP_INDICES: Record<string, MandiScrapIndex> = {
     virginRatePerT: 62000,
     notes: 'Architectural heritage salvage and seasoned teak reinstallation benchmark.',
   },
+  bawana_mundka_hdpe_polymer: {
+    id: 'bawana_mundka_hdpe_polymer',
+    mandiName: 'Bawana / Mundka Plastic Scrap Cluster (Delhi)',
+    region: 'North India',
+    commodity: 'HDPE Water Tanks & Reclaimed Rigid Polymers',
+    materialType: 'plastics',
+    spotRateKg: 30.00,
+    spotRatePerT: 30000,
+    unit: 'tonne',
+    currency: 'INR',
+    dailyChangeKg: +0.25,
+    updatedDate: new Date().toISOString().slice(0, 10),
+    source: 'Delhi Plastic Scrap Traders Association / Mundka Trade Bulletin',
+    virginEquivalentName: 'Virgin Rotomolded HDPE Water Storage Tank (Sintex/Supreme 1000L)',
+    virginRatePerT: 75000,
+    notes: 'Benchmark for reclaimed water storage tanks, rigid HDPE drums, and engineering polymers.',
+  },
 };
 
 export interface MandiPriceAdviceResult {
@@ -175,6 +192,81 @@ export function calculateMandiScrapAdvice(params: {
     index = LIVE_MANDI_SCRAP_INDICES.moradabad_secondary_copper;
   } else if (normType === 'timber' || normType === 'wood') {
     index = LIVE_MANDI_SCRAP_INDICES.kirti_nagar_reclaimed_timber;
+  } else if (
+    normType.includes('plastic') ||
+    normType.includes('polymer') ||
+    normType.includes('tank') ||
+    normType.includes('hdpe') ||
+    normType.includes('pvc')
+  ) {
+    index = LIVE_MANDI_SCRAP_INDICES.bawana_mundka_hdpe_polymer;
+  }
+
+  // Plastics / Reclaimed Water Storage Tanks specific calculations
+  if (
+    normType.includes('plastic') ||
+    normType.includes('polymer') ||
+    normType.includes('tank') ||
+    normType.includes('hdpe') ||
+    normType.includes('pvc')
+  ) {
+    const scrapFloorRatePerT = index.spotRatePerT; // ₹30,000/t (₹30.00/kg)
+    const scrapFloorTotalRupees = Math.round(scrapFloorRatePerT * quantityT);
+
+    // Reclaimed intact water storage tank (HDPE / rotomolded)
+    let minPricePerT = 32000;
+    let maxPricePerT = 42000;
+    let optimalPricePerT = 36500;
+
+    if (grade === 'B' || condition === 'fair') {
+      minPricePerT = 28000;
+      maxPricePerT = 34000;
+      optimalPricePerT = 31000;
+    } else if (grade === 'C' || condition === 'poor') {
+      minPricePerT = 26000;
+      maxPricePerT = 29500;
+      optimalPricePerT = 28000;
+    }
+
+    const totalFairAskingOptimalRupees = Math.round(optimalPricePerT * quantityT);
+    const virginBenchmarkRatePerT = index.virginRatePerT; // ₹75,000/t
+    const totalVirginEquivalentRupees = Math.round(virginBenchmarkRatePerT * quantityT);
+
+    const buyerSavingsPercentVsVirgin = Math.round(((virginBenchmarkRatePerT - optimalPricePerT) / virginBenchmarkRatePerT) * 100);
+    const buyerSavingsTotalRupees = totalVirginEquivalentRupees - totalFairAskingOptimalRupees;
+    const contractorUpliftOverScrapRupees = totalFairAskingOptimalRupees - scrapFloorTotalRupees;
+
+    const synthesisQuote = `Current North India plastic regrind spot rate: ₹${index.spotRateKg.toFixed(2)}/kg (₹${scrapFloorRatePerT.toLocaleString('en-IN')}/t). For ${quantityT} tonnes of intact reclaimed water storage tanks / HDPE polymer, fair asking price is ₹${minPricePerT.toLocaleString('en-IN')}-₹${maxPricePerT.toLocaleString('en-IN')}/t (saves buyer ${buyerSavingsPercentVsVirgin}% vs new rotomolded tanks).`;
+
+    const adviceExplanation = `Bawana & Mundka plastic salvage indices benchmark clean HDPE regrind scrap at ₹${index.spotRateKg.toFixed(2)}/kg (₹${scrapFloorRatePerT.toLocaleString('en-IN')}/t). In ${condition} condition, intact water storage tanks require zero remolding and are immediately reusable for construction site storage or water curing, justifying an optimal circular reuse asking price of ₹${optimalPricePerT.toLocaleString('en-IN')}/t. This saves buyers ${buyerSavingsPercentVsVirgin}% compared to new retail tanks while earning the seller +₹${contractorUpliftOverScrapRupees.toLocaleString('en-IN')} over melting scrap.`;
+
+    return {
+      mandiIndex: index,
+      materialType: normType,
+      quantityT,
+      grade,
+      condition,
+      scrapFloorRatePerT,
+      scrapFloorTotalRupees,
+      fairAskingPriceRange: {
+        minPricePerT,
+        optimalPricePerT,
+        maxPricePerT,
+      },
+      totalFairAskingOptimalRupees,
+      virginBenchmarkRatePerT,
+      totalVirginEquivalentRupees,
+      buyerSavingsPercentVsVirgin,
+      buyerSavingsTotalRupees,
+      contractorUpliftOverScrapRupees,
+      synthesisQuote,
+      adviceExplanation,
+      actionGuidance: {
+        neverSellBelow: scrapFloorRatePerT,
+        targetNegotiation: optimalPricePerT,
+        buyerPitch: `Direct circular reuse saves ${buyerSavingsPercentVsVirgin}% vs new rotomolded tanks with immediate site delivery.`,
+      },
+    };
   }
 
   // Steel Rebar / Structural Steel specific calculations

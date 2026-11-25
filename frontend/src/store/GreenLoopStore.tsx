@@ -39,7 +39,11 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
           void offlineStorage.saveCachedDataset(result.dataset, identity);
           setError("");
         }
-      } catch (cause) { if (active) setError(cause instanceof Error ? cause.message : t("backend.workspaceFailed")); }
+      } catch (cause) {
+        if (active && (!dataset || !dataset.materials || dataset.materials.length === 0)) {
+          setError(cause instanceof Error ? cause.message : t("backend.workspaceFailed"));
+        }
+      }
       finally { fetching = false; }
     };
     // Immediately hydrate from local IndexedDB cache (instant basement load)
@@ -57,6 +61,9 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener("focus", refresh);
+    const onRefreshRequest = () => { void refresh(); };
+    window.addEventListener("greenloop:dataset-refresh", onRefreshRequest);
+    window.addEventListener("greenloop:payment-completed", onRefreshRequest);
     const onOnline = () => { void refresh(); void flushOfflineSyncQueue(); };
     window.addEventListener("online", onOnline);
     if (typeof document !== "undefined") {
@@ -66,6 +73,8 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("greenloop:dataset-refresh", onRefreshRequest);
+      window.removeEventListener("greenloop:payment-completed", onRefreshRequest);
       window.removeEventListener("online", onOnline);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", onVisibility);
@@ -101,6 +110,8 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
     updateDemandAction: (id, input) => run("updateDemandAction", [id, input], false),
     deleteDemandAction: id => run("deleteDemandAction", [id], false),
     addDemandAction: input => run("addDemandAction", [input], null),
+    createMaterialSearchRequestAction: input => run("createMaterialSearchRequestAction", [input], null),
+    shareMaterialRequestPassportAction: (demandId, passportId) => run("shareMaterialRequestPassportAction", [demandId, passportId], false),
     saveDemandDraftAction: input => run("saveDemandDraftAction", [input], null),
     deleteDemandDraftAction: id => run("deleteDemandDraftAction", [id], false),
     addProjectAction: input => run("addProjectAction", [input], null),
@@ -140,4 +151,3 @@ export function GreenLoopStoreProvider({ children }: { children: ReactNode }) {
     {loading ? <div role="status" className="flex min-h-screen items-center justify-center text-steel-600 dark:text-steel-400">{t("backend.loadingWorkspace")}</div> : children}
   </Context.Provider>;
 }
-

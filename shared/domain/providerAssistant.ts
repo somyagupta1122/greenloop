@@ -182,6 +182,16 @@ export function detectProviderMaterialType(text: string): string | undefined {
     lower.includes("drywall")
   ) return "plasterboard";
 
+  // Plastics & Polymer Tanks (HDPE / PVC / Sintex / Tanks)
+  if (
+    lower.includes("plastic") ||
+    lower.includes("polymer") ||
+    lower.includes("tank") ||
+    lower.includes("hdpe") ||
+    lower.includes("pvc") ||
+    lower.includes("sintex")
+  ) return "plastics";
+
   return undefined;
 }
 

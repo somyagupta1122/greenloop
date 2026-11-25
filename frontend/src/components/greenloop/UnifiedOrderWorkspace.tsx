@@ -101,7 +101,8 @@ export default function UnifiedOrderWorkspace({
 
   const verification = dataset.verifications.find((v) => v.bookingId === booking.id);
   const allPayments = (dataset.payments || []).filter((p) => p.bookingId === booking.id);
-  const payment: BookingPayment | undefined = allPayments[0];
+  const payment: BookingPayment | undefined =
+    allPayments.find((p) => p.paymentStatus === "paid" || p.paymentStatus === "adjustment") || allPayments[0];
 
   const inTransit = Boolean(dispatchedEvent || booking.loadRef);
   const isReceived = Boolean(verification || receivedEvent);
@@ -640,7 +641,7 @@ export default function UnifiedOrderWorkspace({
                     to={`/app/negotiations/${booking.offerId}`}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-loop-700 hover:underline dark:text-[#B7F34A]"
                   >
-                    View Negotiation Audit Trail & Messages →
+                    {offer?.negotiationMode === "structured" ? "View agreed offer timeline →" : "View Negotiation Audit Trail & Messages →"}
                   </Link>
                 </div>
               )}

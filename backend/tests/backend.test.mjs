@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { createBackend } from './databaseHarness.mjs';
+import { openDatabase } from '../src/database/openDatabase.mjs';
 import { createMockPaymentProvider } from '../src/services/payment-provider.mock.mjs';
 import { receiverCapacityTotals } from '../../shared/domain/metrics.ts';
 
@@ -147,10 +149,11 @@ test('persistent provider/receiver workflow, ownership, reservations, uploads an
     const receiverNotificationId = (await receiver('/dataset')).dataset.events.at(-1).id;
     await act(receiver, 'markNotificationsReadAction', [receiverNotificationId]);
     assert.ok((await receiver('/dataset')).dataset.readEventIds.includes(receiverNotificationId));
+    const receiverReadEventIdsBeforeProviderRead = (await receiver('/dataset')).dataset.readEventIds;
     const providerNotificationId = (await provider('/dataset')).dataset.events.at(-1).id;
     await act(provider, 'markNotificationsReadAction', [providerNotificationId]);
     assert.ok((await provider('/dataset')).dataset.readEventIds.includes(providerNotificationId));
-    assert.equal((await receiver('/dataset')).dataset.readEventIds.includes(providerNotificationId), false);
+    assert.deepEqual((await receiver('/dataset')).dataset.readEventIds, receiverReadEventIdsBeforeProviderRead);
     await receiver('/actions', 'POST', { action: 'deleteDemandDraftAction', args: [demand.id] }, 409);
     await act(provider, 'saveOfferDraftAction', { passportId: evidenced.id, demandId: demand.id, offeredQuantityT: 2, pricePerT: 2400 });
     const offerDraft = (await provider('/dataset')).dataset.offers.find(item => item.status === 'draft');
@@ -282,6 +285,69 @@ test('custom materials flow through inventory, capacity, demands, offers and mat
     await receiver('/actions', 'POST', { action: 'addCapacityAction', args: [{ receiverId: facility, date, materialType: 42, capacityT: 1 }] }, 400);
   } finally {
     await new Promise(resolve => server.close(resolve));
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('SQLite upgrades the legacy named schema_migrations table without rerunning migrations', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'greenloop-legacy-migrations-'));
+  const path = join(directory, 'greenloop.sqlite');
+  const appliedAt = '2026-11-01T08:15:00.000Z';
+
+  try {
+    const legacy = new DatabaseSync(path);
+    legacy.exec(`
+      CREATE TABLE material_passports (id TEXT PRIMARY KEY, version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE TABLE passport_fields (
+        passport_id TEXT NOT NULL REFERENCES material_passports(id), field_key TEXT NOT NULL,
+        value_json TEXT NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL, confidence REAL,
+        version INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(passport_id, field_key)
+      );
+      CREATE TABLE passport_history (
+        id TEXT PRIMARY KEY, passport_id TEXT NOT NULL REFERENCES material_passports(id),
+        version INTEGER NOT NULL, actor_user_id TEXT, changed_fields_json TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
+    `);
+    legacy.prepare('INSERT INTO material_passports VALUES (?, ?, ?, ?)').run('MP-legacy', 1, appliedAt, appliedAt);
+    legacy.prepare('INSERT INTO passport_fields VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+      'MP-legacy', 'grade', '"A"', 'provider', 'legacy-provider', 1, 1, appliedAt,
+    );
+    legacy.prepare('INSERT INTO passport_history VALUES (?, ?, ?, ?, ?, ?)').run(
+      'history-legacy', 'MP-legacy', 1, 'user-legacy', '["grade"]', appliedAt,
+    );
+    const insert = legacy.prepare('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)');
+    for (const name of [
+      '002_inventory_reservations',
+      '003_offers_deals',
+      '004_order_logistics',
+      '005_material_requests',
+      '006_receiver_carts',
+    ]) {
+      insert.run(name, appliedAt);
+    }
+    legacy.close();
+
+    const migrated = openDatabase(directory);
+    try {
+      const versions = migrated.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(row => row.version);
+      assert.deepEqual(versions, [2, 3, 4, 5]);
+      assert.equal(migrated.prepare('SELECT COUNT(*) AS count FROM schema_migrations_legacy').get().count, 5);
+      const field = migrated.prepare('SELECT field_name, value_json, status FROM passport_fields WHERE passport_id=?').get('MP-legacy');
+      assert.equal(field.field_name, 'grade');
+      assert.equal(field.value_json, '"A"');
+      assert.equal(field.status, 'provider');
+      const history = migrated.prepare('SELECT changed_fields, snapshot FROM passport_history WHERE id=?').get('history-legacy');
+      assert.equal(history.changed_fields, '["grade"]');
+      assert.equal(history.snapshot, '{}');
+      const inventoryColumns = new Set(migrated.prepare('PRAGMA table_info(material_passports)').all().map(column => column.name));
+      assert.equal(inventoryColumns.has('total_qty'), true);
+    } finally {
+      migrated.close();
+    }
+
+    assert.doesNotThrow(() => openDatabase(directory).close());
+  } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });

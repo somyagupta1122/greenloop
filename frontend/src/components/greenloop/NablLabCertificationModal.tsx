@@ -23,7 +23,6 @@ export default function NablLabCertificationModal({
 }: NablLabCertificationModalProps) {
   const [selectedLabId, setSelectedLabId] = useState<string>('shriram-institute');
   const [siteAddress, setSiteAddress] = useState<string>(material.surveyNotes || 'Demolition Site Yard, Okhla Phase 3, New Delhi');
-  const [contactPhone, setContactPhone] = useState<string>('+91 98112 44781');
   const [pickupDate, setPickupDate] = useState<string>(
     new Date(Date.now() + 86400000).toISOString().slice(0, 10)
   );
@@ -52,7 +51,6 @@ export default function NablLabCertificationModal({
           materialId: material.id,
           labId: selectedLabId,
           siteLocation: siteAddress,
-          siteContactPhone: contactPhone,
           preferredPickupDate: pickupDate,
         }
       );
@@ -203,17 +201,6 @@ export default function NablLabCertificationModal({
                 type="text"
                 value={siteAddress}
                 onChange={(e) => setSiteAddress(e.target.value)}
-                className="w-full rounded-xl border border-steel-200 px-3 py-2 text-xs text-ink-900 dark:border-steel-700 dark:bg-steel-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-ink-900 dark:text-white mb-1">
-                Site Contact Phone:
-              </label>
-              <input
-                type="text"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
                 className="w-full rounded-xl border border-steel-200 px-3 py-2 text-xs text-ink-900 dark:border-steel-700 dark:bg-steel-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>

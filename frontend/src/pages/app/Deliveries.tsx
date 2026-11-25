@@ -164,7 +164,7 @@ function LoadCard({ booking }: { booking: Booking }) {
               </div>
 
               {(demand?.geo ?? receiver?.geo) && <div className="mt-3"><LocationMap geo={demand?.geo ?? receiver?.geo} className="h-44" /></div>}
-              {contact && <div className="mt-3 border border-[#e5e2da] p-3 text-xs dark:border-steel-800"><p className="font-semibold text-[#2c3e31] dark:text-white">Accepted receiver contact · {contact.name}</p><a className="mt-1 block underline" href={`mailto:${contact.email}`}>{contact.email}</a>{contact.phone && <a className="mt-1 block underline" href={`tel:${contact.phone}`}>{contact.phone}</a>}</div>}
+              {contact && <div className="mt-3 border border-[#e5e2da] p-3 text-xs dark:border-steel-800"><p className="font-semibold text-[#2c3e31] dark:text-white">Accepted receiver contact · {contact.name}</p><a className="mt-1 block underline" href={`mailto:${contact.email}`}>{contact.email}</a></div>}
               <div className="mt-3 grid gap-detail md:grid-cols-2">
                 <section className="rounded-lg border border-[#e5e2da] p-3.5 dark:border-steel-800" aria-label="Delivery evidence">
                   <h3 className="text-xs font-bold text-[#2c3e31] dark:text-white">Delivery evidence</h3>

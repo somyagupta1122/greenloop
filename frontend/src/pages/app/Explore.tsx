@@ -110,7 +110,7 @@ export default function Explore() {
             </h1>
             <div className="mt-2.5 flex items-center gap-3">
               <Link to="/app/materials/new" className="inline-flex min-h-8 sm:min-h-9 w-fit items-center gap-2 rounded-xl border border-[#8bf1a0]/45 bg-[#1f8e4e] px-4 sm:px-5 text-xs sm:text-sm font-bold text-white shadow-[0_10px_30px_rgba(4,50,21,.32)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#26a65a] hover:shadow-[0_14px_34px_rgba(4,50,21,.42)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8bf1a0]">
-                Offer Material <span aria-hidden="true">→</span>
+                Add Material <span aria-hidden="true">→</span>
               </Link>
             </div>
           </div>
@@ -153,7 +153,7 @@ export default function Explore() {
               <div className="mb-2.5 flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <h2 id="provider-shortcuts-title" className="font-archivo text-lg font-bold leading-6 text-[#243229] dark:text-white sm:text-xl">Explore GreenLoop</h2>
-                  <p className="mt-0.5 text-[10px] leading-4 text-[#748078] dark:text-gray-400 sm:text-xs">Quick ways to offer material and follow its journey.</p>
+                  <p className="mt-0.5 text-[10px] leading-4 text-[#748078] dark:text-gray-400 sm:text-xs">Quick ways to add material and follow its journey.</p>
                 </div>
                 <Link to="/app/audit-trail" className="text-[10px] font-semibold text-[#477e5d] underline underline-offset-4 dark:text-[#a6c7ad] sm:text-xs">View all <span aria-hidden="true">→</span></Link>
               </div>

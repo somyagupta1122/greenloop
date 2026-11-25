@@ -66,6 +66,18 @@ export function getMaterialCoverImage(
     if (genericUpload?.ref && genericUpload.ref.trim().length > 0) {
       return genericUpload.ref.trim();
     }
+
+    // 3b. Any valid non-PDF image ref in evidence
+    const anyRef = evidence.find(
+      (e) =>
+        e &&
+        typeof e.ref === "string" &&
+        e.ref.trim().length > 0 &&
+        !e.ref.toLowerCase().endsWith(".pdf")
+    );
+    if (anyRef?.ref) {
+      return anyRef.ref.trim();
+    }
   }
 
   // 4. Check direct properties if present
@@ -75,6 +87,39 @@ export function getMaterialCoverImage(
     (material as { photoUrl?: string }).photoUrl;
   if (typeof direct === "string" && direct.trim().length > 0) {
     return direct.trim();
+  }
+
+  // 5. Intelligent category image fallback for materials without custom photo uploads
+  const cat = (
+    (material as { materialType?: string; type?: string })?.materialType ||
+    (material as { type?: string })?.type ||
+    ""
+  ).toLowerCase();
+  const name = ((material as { name?: string })?.name || "").toLowerCase();
+
+  if (cat.includes("steel") || name.includes("steel") || name.includes("beam") || name.includes("rebar") || name.includes("column")) {
+    return "/landing/assets/beam-product.webp";
+  }
+  if (cat.includes("solar") || name.includes("solar") || name.includes("pv")) {
+    return "https://images.unsplash.com/photo-1508514177221-188b1cf16e9d?w=800";
+  }
+  if (cat.includes("plastic") || name.includes("tank") || name.includes("hdpe") || name.includes("plastic")) {
+    return "https://images.unsplash.com/photo-1584982751601-97dcc096659c?w=800";
+  }
+  if (cat.includes("tile") || name.includes("tile") || cat.includes("brick") || name.includes("brick")) {
+    return "/images/site/brick-stack.jpg";
+  }
+  if (cat.includes("timber") || name.includes("timber") || name.includes("wood")) {
+    return "/images/site/timber-stack.jpg";
+  }
+  if (cat.includes("glass") || name.includes("glass") || name.includes("glazing")) {
+    return "/landing/assets/glass-product.webp";
+  }
+  if (cat.includes("mep") || cat.includes("hvac") || name.includes("chiller") || name.includes("pump")) {
+    return "/landing/assets/hvac-product.webp";
+  }
+  if (cat.includes("concrete") || name.includes("concrete")) {
+    return "/landing/assets/concrete-product.webp";
   }
 
   return null;
@@ -116,7 +161,7 @@ export function MaterialPlaceholder({
       />
 
       {/* Modern photograph / camera icon */}
-      <div className="relative z-10 flex flex-col items-center justify-center">
+      <div className="relative z-0 flex flex-col items-center justify-center pt-4">
         <div
           className={cn(
             "flex items-center justify-center rounded-xl bg-white/70 shadow-2xs backdrop-blur-xs dark:bg-steel-800/60",

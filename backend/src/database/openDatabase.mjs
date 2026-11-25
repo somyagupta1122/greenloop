@@ -1,11 +1,156 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+function migratePassportStorageSchema(db) {
+  const historyTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='passport_history'").get();
+  if (historyTable) {
+    const historyColumns = new Set(db.prepare("PRAGMA table_info(passport_history)").all().map(column => column.name));
+    if (!historyColumns.has("version")) {
+      db.exec("ALTER TABLE passport_history ADD COLUMN version INTEGER NOT NULL DEFAULT 1;");
+    }
+  }
+
+  const fieldTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='passport_fields'").get();
+  if (!fieldTable) return;
+  const fieldColumns = new Set(db.prepare("PRAGMA table_info(passport_fields)").all().map(column => column.name));
+  if (fieldColumns.has("field_key") || fieldColumns.has("version")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        ALTER TABLE passport_fields RENAME TO passport_fields_legacy_schema;
+        CREATE TABLE passport_fields (
+          passport_id TEXT NOT NULL REFERENCES material_passports(id) ON DELETE CASCADE,
+          field_name TEXT NOT NULL,
+          value_json TEXT NOT NULL,
+          status TEXT NOT NULL CHECK(status IN ('provider', 'ai', 'verified', 'unknown')),
+          source TEXT NOT NULL,
+          confidence REAL CHECK(confidence IS NULL OR (confidence >= 0 AND confidence <= 1)),
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(passport_id, field_name)
+        );
+      `);
+      const fieldName = fieldColumns.has("field_name") ? "field_name" : "field_key";
+      const fieldVersion = fieldColumns.has("version") ? "MAX(version)" : "1";
+      db.exec(`
+        INSERT OR IGNORE INTO material_passports (id, version, created_at, updated_at)
+        SELECT passport_id, ${fieldVersion}, MIN(updated_at), MAX(updated_at)
+        FROM passport_fields_legacy_schema
+        GROUP BY passport_id;
+      `);
+      db.exec(`
+        INSERT INTO passport_fields (passport_id, field_name, value_json, status, source, confidence, updated_at)
+        SELECT passport_id, "${fieldName}", COALESCE(value_json, 'null'),
+          CASE WHEN status IN ('provider', 'ai', 'verified', 'unknown') THEN status ELSE 'unknown' END,
+          source,
+          CASE WHEN confidence BETWEEN 0 AND 1 THEN confidence ELSE NULL END,
+          updated_at
+        FROM passport_fields_legacy_schema;
+        DROP TABLE passport_fields_legacy_schema;
+        CREATE INDEX passport_fields_status_source ON passport_fields(status, source);
+      `);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  const historyColumns = new Set(db.prepare("PRAGMA table_info(passport_history)").all().map(column => column.name));
+  if (!historyColumns.has("snapshot")) {
+    const historyVersion = historyColumns.has("version") ? "MAX(version)" : "1";
+    db.exec(`
+      INSERT OR IGNORE INTO material_passports (id, version, created_at, updated_at)
+      SELECT passport_id, ${historyVersion}, MIN(created_at), MAX(created_at)
+      FROM passport_history
+      GROUP BY passport_id;
+    `);
+  }
+  if (historyColumns.has("changed_fields_json") && !historyColumns.has("changed_fields")) {
+    db.exec("ALTER TABLE passport_history RENAME COLUMN changed_fields_json TO changed_fields");
+  }
+  if (!historyColumns.has("snapshot")) {
+    db.exec("ALTER TABLE passport_history ADD COLUMN snapshot TEXT NOT NULL DEFAULT '{}'");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS passport_history_passport_version ON passport_history(passport_id, version DESC)");
+}
+
+function migrateReservationsSchema(db) {
+  const table = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reservations'").get();
+  if (!table) return;
+  const columns = new Set(db.prepare("PRAGMA table_info(reservations)").all().map(c => c.name));
+  if (!columns.has("mode") || !columns.has("user_id")) {
+    db.exec(`
+      DROP TABLE IF EXISTS reservations;
+      CREATE TABLE reservations (
+        id TEXT PRIMARY KEY,
+        passport_id TEXT NOT NULL REFERENCES material_passports(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+        quantity_t REAL NOT NULL CHECK(quantity_t > 0),
+        mode TEXT NOT NULL CHECK(mode IN ('buyer', 'quick_publish')),
+        status TEXT NOT NULL CHECK(status IN ('active', 'consumed', 'expired', 'cancelled')),
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        booking_id TEXT UNIQUE,
+        idempotency_key TEXT,
+        consumed_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS reservations_expiry_status ON reservations(status, expires_at);
+      CREATE INDEX IF NOT EXISTS reservations_passport_status ON reservations(passport_id, status);
+      CREATE UNIQUE INDEX IF NOT EXISTS reservations_user_idempotency ON reservations(user_id, idempotency_key);
+      CREATE UNIQUE INDEX IF NOT EXISTS reservations_one_quick_publish ON reservations(passport_id) WHERE mode = 'quick_publish' AND status = 'active';
+    `);
+  }
+}
+
+function migrateOfferDealsSchema(db) {
+  const versionColumns = new Set(db.prepare("PRAGMA table_info(offer_versions)").all().map(column => column.name));
+  if (versionColumns.size > 0 && !versionColumns.has("status")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        DROP TABLE IF EXISTS deal_amendments;
+        DROP TABLE IF EXISTS deals;
+        DROP TABLE IF EXISTS offer_versions;
+      `);
+      db.exec(readFileSync(fileURLToPath(new URL('../../migrations/sqlite/003_offer_deals.sql', import.meta.url)), 'utf8'));
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+function ensureInventorySchema(db) {
+  const columns = new Set(db.prepare("PRAGMA table_info(material_passports)").all().map(column => column.name));
+  for (const [name, definition] of [
+    ["total_qty", "REAL NOT NULL DEFAULT 0 CHECK(total_qty >= 0)"],
+    ["available_qty", "REAL NOT NULL DEFAULT 0 CHECK(available_qty >= 0)"],
+    ["reserved_qty", "REAL NOT NULL DEFAULT 0 CHECK(reserved_qty >= 0)"],
+    ["sold_qty", "REAL NOT NULL DEFAULT 0 CHECK(sold_qty >= 0)"],
+  ]) {
+    if (!columns.has(name)) db.exec(`ALTER TABLE material_passports ADD COLUMN ${name} ${definition}`);
+  }
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS material_inventory_invariant_insert
+    BEFORE INSERT ON material_passports
+    WHEN ABS(NEW.total_qty - NEW.available_qty - NEW.reserved_qty - NEW.sold_qty) > 0.000001
+    BEGIN SELECT RAISE(ABORT, 'material inventory invariant violated'); END;
+    CREATE TRIGGER IF NOT EXISTS material_inventory_invariant_update
+    BEFORE UPDATE OF total_qty, available_qty, reserved_qty, sold_qty ON material_passports
+    WHEN ABS(NEW.total_qty - NEW.available_qty - NEW.reserved_qty - NEW.sold_qty) > 0.000001
+    BEGIN SELECT RAISE(ABORT, 'material inventory invariant violated'); END;
+  `);
+}
 
 export function openDatabase(dataDir) {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(resolve(dataDir, "greenloop.sqlite"));
-  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, password TEXT, profile TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS resets (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL);
@@ -224,6 +369,96 @@ export function openDatabase(dataDir) {
       PRIMARY KEY(auction_id,receiver_user_id)
     );
   `);
+  migratePassportStorageSchema(db);
+  db.exec(readFileSync(fileURLToPath(new URL('../../migrations/sqlite/001_passport_provenance.sql', import.meta.url)), 'utf8'));
+  migrateOfferDealsSchema(db);
+  migrateReservationsSchema(db);
+
+  const migrationTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get();
+  if (migrationTable) {
+    const columns = new Set(db.prepare('PRAGMA table_info(schema_migrations)').all().map(column => column.name));
+    if (!columns.has('version')) {
+      if (!columns.has('name') || !columns.has('applied_at')) {
+        throw new Error('Unsupported SQLite schema_migrations table. Expected version/applied_at or legacy name/applied_at columns.');
+      }
+
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        let legacyTable = 'schema_migrations_legacy';
+        let suffix = 1;
+        while (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(legacyTable)) {
+          legacyTable = `schema_migrations_legacy_${suffix++}`;
+        }
+        db.exec(`ALTER TABLE schema_migrations RENAME TO "${legacyTable}"`);
+        db.exec('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)');
+
+        const legacyVersions = new Map([
+          ['002_inventory_reservations', 2],
+          ['004_order_logistics', 4],
+          ['005_receiver_cart', 5],
+          ['005_receiver_carts', 5],
+          ['006_receiver_carts', 5],
+        ]);
+        const insertMigration = db.prepare('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)');
+        for (const migration of db.prepare(`SELECT name, applied_at FROM "${legacyTable}"`).all()) {
+          const version = legacyVersions.get(migration.name);
+          if (version !== undefined) insertMigration.run(version, migration.applied_at);
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  } else {
+    db.exec('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)');
+  }
+
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(2)) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(readFileSync(fileURLToPath(new URL('../../migrations/sqlite/002_inventory_reservations.sql', import.meta.url)), 'utf8'));
+      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(2, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(3)) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(readFileSync(fileURLToPath(new URL('../../migrations/sqlite/003_offer_deals.sql', import.meta.url)), 'utf8'));
+      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(3, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(4)) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(readFileSync(fileURLToPath(new URL('../../migrations/sqlite/004_order_logistics.sql', import.meta.url)), 'utf8'));
+      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(4, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  if (!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(5)) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(readFileSync(fileURLToPath(new URL('../../migrations/sqlite/005_receiver_cart.sql', import.meta.url)), 'utf8'));
+      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(5, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  ensureInventorySchema(db);
   const auctionColumns = new Set(db.prepare('PRAGMA table_info(auctions)').all().map(column => column.name));
   if (!auctionColumns.has('hosting_payment_status')) db.exec("ALTER TABLE auctions ADD COLUMN hosting_payment_status TEXT NOT NULL DEFAULT 'paid' CHECK(hosting_payment_status IN ('pending','paid','refunded','failed'))");
   if (!auctionColumns.has('hosting_refundable')) db.exec('ALTER TABLE auctions ADD COLUMN hosting_refundable INTEGER NOT NULL DEFAULT 0 CHECK(hosting_refundable IN (0,1))');

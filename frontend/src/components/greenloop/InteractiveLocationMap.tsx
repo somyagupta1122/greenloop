@@ -25,6 +25,8 @@ export type InteractiveLocationMapProps = {
   className?: string;
   autoDetectOnMount?: boolean;
   height?: string;
+  hideHeader?: boolean;
+  hideFooter?: boolean;
 };
 
 // Custom Google Maps-style teardrop SVG pin with pulse radar ring
@@ -61,6 +63,8 @@ export function InteractiveLocationMap({
   className = "",
   autoDetectOnMount = true,
   height = "320px",
+  hideHeader = false,
+  hideFooter = false,
 }: InteractiveLocationMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -356,76 +360,78 @@ export function InteractiveLocationMap({
   return (
     <div className={cn("relative flex flex-col rounded-2xl border border-[#dfe5dc] bg-white shadow-sm overflow-hidden dark:border-white/10 dark:bg-[#16231a]", className)}>
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e7ece5] bg-[#fafbf9] px-3.5 py-2.5 dark:border-white/10 dark:bg-[#1b2b20]">
-        <div className="flex items-center gap-2">
-          <div className="flex size-7 items-center justify-center rounded-lg bg-[#24643d]/10 text-[#24643d] dark:bg-emerald-500/10 dark:text-emerald-400">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="size-4">
-              <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-              <circle cx="12" cy="10" r="3" />
-            </svg>
-          </div>
-          <div>
-            <h4 className="font-archivo text-xs font-bold text-[#1e3024] dark:text-white">Interactive Location Map</h4>
-            <p className="text-[10px] text-[#6d7b71] dark:text-gray-400">Click or drag pin to adjust</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {/* Use Current Location Button */}
-          <button
-            type="button"
-            onClick={() => handleUseCurrentLocation(false)}
-            disabled={isLocating}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#c9d8c7] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#1b5e36] shadow-xs transition hover:bg-[#edf5ec] hover:border-[#8cb998] disabled:opacity-60 dark:border-white/15 dark:bg-[#203426] dark:text-emerald-300 dark:hover:bg-[#274030]"
-            title="Detect and center on your current GPS location"
-          >
-            {isLocating ? (
-              <svg className="size-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+      {!hideHeader && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e7ece5] bg-[#fafbf9] px-3.5 py-2.5 dark:border-white/10 dark:bg-[#1b2b20]">
+          <div className="flex items-center gap-2">
+            <div className="flex size-7 items-center justify-center rounded-lg bg-[#24643d]/10 text-[#24643d] dark:bg-emerald-500/10 dark:text-emerald-400">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="size-4">
+                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                <circle cx="12" cy="10" r="3" />
               </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5 text-[#24643d] dark:text-emerald-400">
-                <circle cx="12" cy="12" r="7" />
-                <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-                <line x1="12" y1="2" x2="12" y2="5" />
-                <line x1="12" y1="19" x2="12" y2="22" />
-                <line x1="2" y1="12" x2="5" y2="12" />
-                <line x1="19" y1="12" x2="22" y2="12" />
-              </svg>
-            )}
-            <span>{isLocating ? "Locating…" : "Use Current Location"}</span>
-          </button>
+            </div>
+            <div>
+              <h4 className="font-archivo text-xs font-bold text-[#1e3024] dark:text-white">Interactive Location Map</h4>
+              <p className="text-[10px] text-[#6d7b71] dark:text-gray-400">Click or drag pin to adjust</p>
+            </div>
+          </div>
 
-          {/* Layer switcher: Street / Satellite */}
-          <div className="flex items-center rounded-lg border border-[#d5ded2] bg-white p-0.5 dark:border-white/10 dark:bg-[#1a281e]">
+          <div className="flex items-center gap-1.5">
+            {/* Use Current Location Button */}
             <button
               type="button"
-              onClick={() => setMapLayer("street")}
-              className={cn(
-                "rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
-                mapLayer === "street"
-                  ? "bg-[#24643d] text-white shadow-xs"
-                  : "text-[#627367] hover:text-[#1e3024] dark:text-gray-400 dark:hover:text-white"
-              )}
+              onClick={() => handleUseCurrentLocation(false)}
+              disabled={isLocating}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#c9d8c7] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#1b5e36] shadow-xs transition hover:bg-[#edf5ec] hover:border-[#8cb998] disabled:opacity-60 dark:border-white/15 dark:bg-[#203426] dark:text-emerald-300 dark:hover:bg-[#274030]"
+              title="Detect and center on your current GPS location"
             >
-              Map
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapLayer("satellite")}
-              className={cn(
-                "rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
-                mapLayer === "satellite"
-                  ? "bg-[#24643d] text-white shadow-xs"
-                  : "text-[#627367] hover:text-[#1e3024] dark:text-gray-400 dark:hover:text-white"
+              {isLocating ? (
+                <svg className="size-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3.5 text-[#24643d] dark:text-emerald-400">
+                  <circle cx="12" cy="12" r="7" />
+                  <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+                  <line x1="12" y1="2" x2="12" y2="5" />
+                  <line x1="12" y1="19" x2="12" y2="22" />
+                  <line x1="2" y1="12" x2="5" y2="12" />
+                  <line x1="19" y1="12" x2="22" y2="12" />
+                </svg>
               )}
-            >
-              Satellite
+              <span>{isLocating ? "Locating…" : "Use Current Location"}</span>
             </button>
+
+            {/* Layer switcher: Street / Satellite */}
+            <div className="flex items-center rounded-lg border border-[#d5ded2] bg-white p-0.5 dark:border-white/10 dark:bg-[#1a281e]">
+              <button
+                type="button"
+                onClick={() => setMapLayer("street")}
+                className={cn(
+                  "rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
+                  mapLayer === "street"
+                    ? "bg-[#24643d] text-white shadow-xs"
+                    : "text-[#627367] hover:text-[#1e3024] dark:text-gray-400 dark:hover:text-white"
+                )}
+              >
+                Map
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapLayer("satellite")}
+                className={cn(
+                  "rounded px-2 py-0.5 text-[10px] font-semibold transition-colors",
+                  mapLayer === "satellite"
+                    ? "bg-[#24643d] text-white shadow-xs"
+                    : "text-[#627367] hover:text-[#1e3024] dark:text-gray-400 dark:hover:text-white"
+                )}
+              >
+                Satellite
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Permission / Geolocation Warning Banner */}
       {geoError && (
@@ -447,7 +453,7 @@ export function InteractiveLocationMap({
       {/* Map Viewport Area with Floating Overlays */}
       <div className="relative w-full" style={{ height }}>
         {/* Floating Google Maps-Style Search Bar */}
-        <div ref={searchBoxRef} className="absolute left-3 right-3 top-3 z-[1000] max-w-sm">
+        <div ref={searchBoxRef} className="absolute left-3 right-14 top-3 z-[1000] max-w-xs sm:max-w-sm">
           <div className="relative flex items-center rounded-xl border border-[#cad5c6]/90 bg-white/95 px-3 py-1.5 shadow-md backdrop-blur-md transition-all focus-within:border-[#388451] focus-within:ring-2 focus-within:ring-[#388451]/20 dark:border-white/15 dark:bg-[#152319]/95">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-4 shrink-0 text-[#69796d] dark:text-gray-400">
               <circle cx="11" cy="11" r="7" />
@@ -507,6 +513,26 @@ export function InteractiveLocationMap({
           )}
         </div>
 
+        {/* Fullscreen / Expand button on top-right (matching Image 3) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (mapContainerRef.current) {
+              if (!document.fullscreenElement) {
+                mapContainerRef.current.requestFullscreen?.();
+              } else {
+                document.exitFullscreen?.();
+              }
+            }
+          }}
+          title="Toggle Fullscreen"
+          className="absolute right-3 top-3 z-[1000] flex size-8 items-center justify-center rounded-xl border border-[#cad5c6] bg-white/95 text-[#24643d] shadow-md backdrop-blur-md transition hover:bg-[#f1f7ef] dark:border-white/15 dark:bg-[#17251c]/95 dark:text-emerald-300"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="size-4">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+          </svg>
+        </button>
+
         {/* Custom Zoom & Re-Center Controls (Google Maps-Style floating bottom-right) */}
         <div className="absolute bottom-3 right-3 z-[1000] flex flex-col items-center gap-1.5">
           {/* Quick GPS Re-center FAB */}
@@ -556,39 +582,41 @@ export function InteractiveLocationMap({
       </div>
 
       {/* Selected Location Card Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5ebe2] bg-white px-3.5 py-2.5 dark:border-white/10 dark:bg-[#16231a]">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#69796e] dark:text-gray-400">
-              Selected Location
-            </span>
-            {isReversing && (
-              <span className="text-[10px] text-[#24643d] animate-pulse">Resolving address…</span>
+      {!hideFooter && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5ebe2] bg-white px-3.5 py-2.5 dark:border-white/10 dark:bg-[#16231a]">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#69796e] dark:text-gray-400">
+                Selected Location
+              </span>
+              {isReversing && (
+                <span className="text-[10px] text-[#24643d] animate-pulse">Resolving address…</span>
+              )}
+            </div>
+            <p className="truncate text-xs font-semibold text-[#1e3024] dark:text-white">
+              {address || (geo ? `${geo.lat.toFixed(5)}, ${geo.lng.toFixed(5)}` : "Click map, search or use current location")}
+            </p>
+            {geo && (
+              <p className="mt-0.5 text-[10px] text-[#718175] dark:text-gray-400">
+                Coordinates: <span className="font-mono text-[#24643d] dark:text-emerald-400">{geo.lat.toFixed(5)}, {geo.lng.toFixed(5)}</span>
+              </p>
             )}
           </div>
-          <p className="truncate text-xs font-semibold text-[#1e3024] dark:text-white">
-            {address || (geo ? `${geo.lat.toFixed(5)}, ${geo.lng.toFixed(5)}` : "Click map, search or use current location")}
-          </p>
-          {geo && (
-            <p className="mt-0.5 text-[10px] text-[#718175] dark:text-gray-400">
-              Coordinates: <span className="font-mono text-[#24643d] dark:text-emerald-400">{geo.lat.toFixed(5)}, {geo.lng.toFixed(5)}</span>
-            </p>
+
+          {geo && onClearGeo && (
+            <button
+              type="button"
+              onClick={onClearGeo}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#d6dfd3] bg-[#f8faf7] px-2.5 py-1 text-[11px] font-semibold text-[#487053] transition hover:bg-[#edf3ec] hover:text-[#1e3024] dark:border-white/10 dark:bg-[#1a281e] dark:text-gray-300 dark:hover:bg-[#223528]"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3">
+                <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              </svg>
+              Remove Pin
+            </button>
           )}
         </div>
-
-        {geo && onClearGeo && (
-          <button
-            type="button"
-            onClick={onClearGeo}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#d6dfd3] bg-[#f8faf7] px-2.5 py-1 text-[11px] font-semibold text-[#487053] transition hover:bg-[#edf3ec] hover:text-[#1e3024] dark:border-white/10 dark:bg-[#1a281e] dark:text-gray-300 dark:hover:bg-[#223528]"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-3">
-              <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-            </svg>
-            Remove Pin
-          </button>
-        )}
-      </div>
+      )}
     </div>
   );
 }
